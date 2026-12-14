@@ -1,0 +1,387 @@
+"""KEYENCE WI-5000 の Ethernet 無手順通信（96M16364）。
+
+接続設定は 8-2、エラー応答は 9-2、モード別の許可コマンドは 9-3 を参照。
+connect と close は TCP 接続の管理、read_result は 6-6 の結果出力の受信を行う。
+"""
+
+import logging
+import socket
+from collections import deque
+from time import monotonic
+from typing import Any, Dict, Optional, Tuple, Union
+
+from .wi5000_error import WI5000Error
+
+__all__ = ["WI5000Driver", "WI5000Error"]
+
+
+class WI5000Driver:
+    """WI-5000 を一つの接続で逐次操作する。複数スレッドでの同時使用は不可。
+
+    Args:
+        host: コントローラーの IPv4 アドレス。
+        port: 無手順通信ポート。
+        local_ip: 送信元 IPv4 アドレス。None なら OS が選択する。
+        timeout: 接続、送信、各応答の受信待ち時間（秒）。
+        delimiter: コマンドと結果出力に共通の終端。CR または CR+LF。
+        logger: XLogger または標準 logging 互換のロガー。
+
+    操作は正常応答まで待つ。通信異常時は切断し、自動再送しない。
+    タイムアウト時は操作が実行済みの可能性がある。
+    """
+
+    def __init__(
+        self,
+        host: str = "192.168.10.20",
+        port: int = 8500,
+        *,
+        local_ip: Optional[str] = None,
+        timeout: float = 5.0,
+        delimiter: bytes = b"\r",
+        logger: Optional[Any] = None,
+    ):
+        if delimiter not in (b"\r", b"\r\n"):
+            raise ValueError("delimiter must be CR or CR+LF")
+        if timeout <= 0:
+            raise ValueError("timeout must be positive")
+        if logger is None:
+            logger = logging.getLogger(__name__)
+        self._logger = logger
+        self._address = (host, port)
+        self._source = None
+        if local_ip is not None:
+            self._source = (local_ip, 0)
+        self._timeout = timeout
+        self._delimiter = delimiter
+        self._socket: Optional[socket.socket] = None
+        self._buffer = bytearray()
+        self._results = deque()
+
+    def connect(self) -> None:
+        """TCP 接続する。新しい接続では以前の未取得結果を破棄する。"""
+        self._logger.info(f"Connecting to {self._address} from {self._source}")
+        if self._socket is not None:
+            raise RuntimeError("Already connected")
+        try:
+            self._socket = socket.create_connection(
+                self._address,
+                timeout=self._timeout,
+                source_address=self._source,
+            )
+        except OSError as exc:
+            self._logger.error(f"Connect failed: {exc}")
+            raise
+        self._buffer.clear()
+        self._results.clear()
+        self._logger.info(f"Connected from {self._socket.getsockname()}")
+
+    def close(self) -> None:
+        """通信を終了する。機器のモードは変更しない。"""
+        if self._socket is not None:
+            self._logger.info("Closing WI-5000 connection")
+            sock = self._socket
+            self._socket = None
+            sock.close()
+
+    def _receive(self, deadline: float) -> bytes:
+        sock = self._socket
+        if sock is None:
+            raise RuntimeError("Call connect() first")
+        while True:
+            end = self._buffer.find(self._delimiter)
+            if end >= 0:
+                line = bytes(self._buffer[:end])
+                del self._buffer[: end + len(self._delimiter)]
+                return line
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise socket.timeout("WI-5000 response timeout")
+            sock.settimeout(remaining)
+            chunk = sock.recv(8192)
+            if not chunk:
+                raise ConnectionError("WI-5000 closed the connection")
+            self._buffer.extend(chunk)
+
+    def _command(self, request: str, count: int = 0) -> Tuple[str, ...]:
+        command = request.split(",")[0].encode("ascii")
+        sock = self._socket
+        if sock is None:
+            raise RuntimeError("Call connect() first")
+        try:
+            sock.settimeout(self._timeout)
+            sock.sendall(request.encode("ascii") + self._delimiter)
+            deadline = monotonic() + self._timeout
+            while True:
+                line = self._receive(deadline)
+                if line.startswith(b"ER," + command + b","):
+                    raise WI5000Error(command.decode(), line.split(b",", 2)[2].decode())
+                if line.partition(b",")[0] == command:
+                    fields = line.decode("ascii").split(",")[1:]
+                    if len(fields) != count:
+                        raise ValueError(f"Unexpected response: {line!r}")
+                    self._logger.debug(f"Received {line!r}")
+                    return tuple(fields)
+                # コマンド応答と一致しない行は受信順に保管する。
+                self._results.append(line)
+        except WI5000Error as exc:
+            self._logger.error(f"Command failed: {exc}")
+            raise
+        except (OSError, ValueError) as exc:
+            self._logger.error(f"{request} failed: {exc}")
+            self.close()
+            raise
+
+    def read_result(self, timeout: Optional[float] = None) -> bytes:
+        """Ethernet（無手順）の受信行を終端を除くバイト列で返す（6-6）。
+
+        timeout は受信待ち秒数。省略時は接続時の指定を使う。
+        コマンドは送信しない。保管済みの行があれば古い順に返す。
+        直前のトリガーとの対応や測定完了は判定しない。
+        本体で出力項目を設定する必要があり、初期設定では何も出力されない。
+        """
+        self._logger.debug("Reading result")
+        if timeout is None:
+            timeout = self._timeout
+        if timeout <= 0:
+            raise ValueError("timeout must be positive")
+        if self._results:
+            return self._results.popleft()
+        try:
+            return self._receive(monotonic() + timeout)
+        except OSError as exc:
+            self._logger.error(f"Read result failed: {exc}")
+            self.close()
+            raise
+
+    def read_result_text(
+        self,
+        timeout: Optional[float] = None,
+        encoding: str = "cp932",
+    ) -> str:
+        """結果を1行読み、区切りや符号を保った文字列で返す（6-6）。"""
+        return self.read_result(timeout).decode(encoding)
+
+    def wait_for_measurement(
+        self,
+        expected_count: Optional[int] = None,
+        timeout: Optional[float] = None,
+    ) -> Tuple[int, str]:
+        """測定回数付きの結果出力を待ち、測定回数と結果行全体を返す（6-6）。
+
+        本体の Ethernet 出力を「測定回数,測定値,…」の順に設定する。
+        expected_count 省略時は次の結果を受け取る。指定時は番号の不一致を
+        エラーにする。行は消費するので read_result を重ねて呼ぶ必要はない。
+        """
+        self._logger.info(f"Waiting for measurement result: {expected_count}")
+        text = self.read_result_text(timeout)
+        count, separator, values = text.partition(",")
+        if not separator or not values.strip(", "):
+            raise ValueError(f"Expected measurement count and values: {text!r}")
+        if len(count) != 10 or not count.isascii() or not count.isdecimal():
+            raise ValueError(f"Expected a 10-digit measurement count: {text!r}")
+        number = int(count)
+        if expected_count is not None and number != expected_count:
+            raise ValueError(
+                f"Expected measurement {expected_count}, received {number}",
+            )
+        self._logger.info(f"Received result for measurement {number}")
+        return number, text
+
+    def echo(self, text: str = "WI5000") -> str:
+        """EC で半角英数字 1～128 文字の往復を確認し、返信文字列を返す（9-17）。"""
+        self._logger.info("Checking echo (EC)")
+        if not text.isascii() or not text.isalnum() or len(text) > 128:
+            raise ValueError("Expected 1 to 128 ASCII letters or digits")
+        (reply,) = self._command(f"EC,{text}", 1)
+        if reply != text:
+            raise ValueError(f"Echo mismatch: {reply!r}")
+        return reply
+
+    def get_mode(self) -> int:
+        """RM で設定モード（0）または運転モード（1）を返す（9-6）。"""
+        self._logger.debug("Reading mode (RM)")
+        return self._read_flag("RM")
+
+    def is_maintenance_running(self) -> bool:
+        """RMS でメンテナンス実行中か確認する（9-9）。"""
+        self._logger.debug("Reading maintenance status (RMS)")
+        return bool(self._read_flag("RMS"))
+
+    def _read_flag(self, command: str) -> int:
+        (value,) = self._command(command, 1)
+        if value not in ("0", "1"):
+            raise ValueError(f"Unexpected {command} value: {value!r}")
+        return int(value)
+
+    def get_program(self) -> Tuple[int, int]:
+        """運転中に PR で SD カード番号と検査設定番号を返す（9-7）。"""
+        self._logger.debug("Reading program (PR)")
+        card, number = self._command("PR", 2)
+        if not card.isdecimal() or not number.isdecimal():
+            raise ValueError(f"Unexpected response: PR,{card},{number}")
+        if int(card) not in (1, 2) or int(number) > 999:
+            raise ValueError(f"Unexpected response: PR,{card},{number}")
+        return int(card), int(number)
+
+    def set_program(self, card: int, number: int) -> None:
+        """運転中に PW で検査設定を切り換える（9-7）。
+
+        未保存の変更は破棄され、切り換え成功時に環境設定が保存される。
+        """
+        self._logger.info(f"Selecting program (PW) SD{card} No.{number}")
+        if type(card) is not int or card not in (1, 2):
+            raise ValueError("SD card must be 1 or 2")
+        if type(number) is not int or not 0 <= number <= 999:
+            raise ValueError("Program must be 0 to 999")
+        self._command(f"PW,{card},{number:03d}")
+
+    def run_mode(self) -> None:
+        """R0 で運転へ移行する。内部トリガーでは反復撮像が始まる（3-4、9-4）。"""
+        self._logger.info("Entering run mode (R0)")
+        self._command("R0")
+
+    def setup_mode(self) -> None:
+        """S0 で設定モードに移行する。未出力の結果は失われ得る（3-4、9-5）。"""
+        self._logger.info("Entering setup mode (S0)")
+        self._command("S0")
+
+    def get_execution_condition(self) -> int:
+        """運転中に EXR で有効な実行条件番号（0～99）を読む（9-11）。"""
+        self._logger.debug("Reading execution condition (EXR)")
+        (value,) = self._command("EXR", 1)
+        if not value.isdecimal() or int(value) > 99:
+            raise ValueError(f"Unexpected response: EXR,{value}")
+        return int(value)
+
+    def set_execution_condition(self, number: int) -> None:
+        """運転中に EXW で既存の実行条件番号を選ぶ（6-18、9-10）。"""
+        self._logger.info(f"Selecting execution condition (EXW): {number}")
+        if type(number) is not int or not 0 <= number <= 99:
+            raise ValueError("Execution condition must be 0 to 99")
+        self._command(f"EXW,{number}")
+
+    def set_trigger_delay(
+        self,
+        delay_ms: int,
+        capture: Optional[int] = None,
+    ) -> None:
+        """運転中に CTD で撮像開始までの遅延を設定する（3-4、3-5、9-8）。
+
+        Args:
+            delay_ms: トリガーから撮像までの遅延（0～999 ms）。
+            capture: 複数回撮像時のみ必須。1 から設定撮像回数（最大 8）まで。
+        """
+        self._logger.info(f"Setting trigger delay (CTD): {delay_ms} ms, {capture=}")
+        if type(delay_ms) is not int or not 0 <= delay_ms <= 999:
+            raise ValueError("Delay must be 0 to 999 ms")
+        request = f"CTD,{delay_ms:03d}"
+        if capture is not None:
+            if type(capture) is not int or not 1 <= capture <= 8:
+                raise ValueError("Capture must be 1 to 8")
+            request += f",{capture}"
+        self._command(request)
+
+    def get_measurement_status(self, cip: Any) -> Dict[str, bool]:
+        """EtherNet/IP の入力 Assembly 100 属性 3 を読み取る（9-72、9-74）。
+
+        Args:
+            cip: 同じ本体に接続済みの pycomm3.CIPDriver。無手順通信とは別接続。
+
+        Returns:
+            9-72 の割付に従う信号の瞬時値。exposure_busy は撮像中、
+            busy は測定処理またはコマンド処理中。ready はトリガー受付可。
+            run は運転モード。各信号の OFF だけでは測定完了を判定できない。
+        """
+        self._logger.debug("Reading EtherNet/IP input assembly 100")
+        response = cip.generic_message(
+            service=b"\x0e",
+            class_code=b"\x04",
+            instance=100,
+            attribute=3,
+            connected=False,
+            route_path=False,
+        )
+        if response.error:
+            self._logger.error(f"EtherNet/IP read failed: {response.error}")
+            raise RuntimeError(f"EtherNet/IP read failed: {response.error}")
+        data = response.value
+        if not isinstance(data, (bytes, bytearray)) or len(data) < 4:
+            raise ValueError("Invalid EtherNet/IP input assembly")
+        return {
+            "ready": bool(data[1] & 0x01),
+            "run": bool(data[3] & 0x01),
+            "busy": bool(data[3] & 0x02),
+            "exposure_busy": bool(data[3] & 0x04),
+        }
+
+    def has_pending_data(self) -> bool:
+        """受信バッファーに未取得の結果行または受信途中のデータがあるか返す。"""
+        return bool(self._results or self._buffer)
+
+    def trigger(self) -> None:
+        """外部トリガーの Ethernet 入力で撮像を開始する（3-4、3-5、9-4）。
+
+        TG は引数なし。通常撮像なら 1 回で 1 測定、複数回撮像なら 1 撮像分。
+        受付応答まで待つ。測定結果は read_result() で別途受信する。
+        """
+        self._logger.info("Triggering (TG)")
+        self._command("TG")
+
+    def set_trigger_enabled(self, enabled: bool) -> None:
+        """TE で次のトリガーを許可または禁止する（3-4、9-14）。
+
+        False で全トリガー入力を停止し、READY が OFF になる。受付済みの
+        測定は取り消さず、結果出力は継続する。True で入力を再許可する。
+        """
+        self._logger.info(f"Setting trigger input (TE): {enabled}")
+        if not isinstance(enabled, bool):
+            raise TypeError("enabled must be bool")
+        self._command(f"TE,{int(enabled)}")
+
+    def set_output_enabled(self, enabled: bool) -> None:
+        """運転中に OE で結果・画像の出力を一括制御する（96M16364、9-14）。
+
+        False は出力バッファーをクリアし、端子出力にも影響する。
+        True は次回トリガーから結果出力を再開する。出力項目や転送先は変更しない。
+        """
+        self._logger.info(f"Setting result and image output (OE): {enabled}")
+        if not isinstance(enabled, bool):
+            raise TypeError("enabled must be bool")
+        self._command(f"OE,{int(enabled)}")
+
+    def export_history_images(
+        self,
+        measurement: Union[int, str] = "NW",
+        *,
+        ng_only: bool = False,
+        usb_hdd: bool = False,
+    ) -> None:
+        """運転中に HS で本体履歴を外部媒体へ書き出す（96M16364、9-16）。
+
+        Args:
+            measurement: 測定回数、最新の "NW"、または全件の "AL"。
+            ng_only: True で総合 NG 履歴を選択する。
+            usb_hdd: False は SD2、True は USB HDD に書き出す。
+
+        本体の wi/hist/検査設定番号/年月日_時分秒 に同名ファイルがあれば
+        上書きする。FTP 送信や PC への保存は行わない。
+        """
+        self._logger.info(f"Exporting history images (HS): {measurement!r}")
+        if type(measurement) is int:
+            if not 1 <= measurement <= 1_000_000_000:
+                raise ValueError("Measurement count out of range")
+        elif measurement not in ("NW", "AL"):
+            raise ValueError("Expected a measurement count, NW or AL")
+        if not isinstance(ng_only, bool) or not isinstance(usb_hdd, bool):
+            raise TypeError("ng_only and usb_hdd must be bool")
+        self._command(f"HS,{int(ng_only)},{measurement},{int(usb_hdd)}")
+
+    def clear_error(self) -> None:
+        """CE でエラー状態を解除する（9-6）。"""
+        self._logger.info("Clearing error (CE)")
+        self._command("CE")
+
+    def save_settings(self) -> None:
+        """運転中に SS で現在の検査設定と環境設定を保存する（9-5）。"""
+        self._logger.info("Saving settings (SS)")
+        self._command("SS")
