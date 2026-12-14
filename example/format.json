@@ -1,0 +1,16 @@
+{
+  "result_source": "ethernet",
+  "ethernet": {
+    "enabled": true,
+    "fields": [],
+    "separator": ","
+  },
+  "ftp": {
+    "enabled": false,
+    "fields": [],
+    "separator": ",",
+    "encoding": "cp932",
+    "filename": "*",
+    "header": false
+  }
+}

@@ -1,5 +1,6 @@
 """WI-5000 から結果と画像を受け取るパッシブ FTP（96M16364、6-13、6-14、8-3）。"""
 
+import codecs
 import logging
 import posixpath
 import re
@@ -9,7 +10,9 @@ from pathlib import Path
 from queue import Empty, Queue
 from threading import Event, Thread
 from time import monotonic
-from typing import Any, Optional, Tuple, Union
+from typing import Any, Dict, Optional, Tuple, Union
+
+from .wi5000_format import WI5000Format
 
 
 class WI5000FTPServer:
@@ -100,21 +103,65 @@ class WI5000FTPServer:
         except Empty as exc:
             raise TimeoutError("No completed FTP transfer") from exc
 
-    def receive_images(
+    @staticmethod
+    def validate_result_file(spec: Dict[str, Any]) -> None:
+        """FTP の結果ファイルの文字コード、ヘッダー、対象名を測定前に確認する。"""
+        codecs.lookup(spec.setdefault("encoding", "cp932"))
+        if not isinstance(spec.setdefault("header", False), bool):
+            raise ValueError("ftp.header must be boolean")
+        if (
+            not isinstance(spec.setdefault("filename", "*"), str)
+            or not spec["filename"]
+        ):
+            raise ValueError("Missing FTP filename pattern")
+
+    def get_measurement_data(
         self,
-        measurement: Optional[int] = None,
+        spec: Dict[str, Any],
+        layout: WI5000Format,
+        number: int,
+        deadline: float,
+        *,
+        parse: bool,
+    ) -> Tuple[str, str, Dict[str, Any]]:
+        """転送完了した結果ファイルを取得する。採用時は測定番号で行を照合する。"""
+        while True:
+            path = self.receive_file(timeout=max(0, deadline - monotonic()))
+            if path.suffix.lower() == ".bmp" or not path.match(spec["filename"]):
+                continue
+            if not parse:
+                return path.name, "", {}
+            rows = path.read_text(encoding=spec["encoding"]).splitlines()
+            if spec["header"]:
+                rows = rows[1:]
+            matches = []
+            for row in rows:
+                if not row.strip():
+                    continue
+                values = layout.parse(row, number)
+                if values is not None:
+                    matches.append((row, values))
+            if len(matches) > 1:
+                raise ValueError("Ambiguous FTP results for one trigger")
+            if matches:
+                row, values = matches[0]
+                return path.name, row, values
+
+    def get_images(
+        self,
+        measurement_number: Optional[int] = None,
         timeout: float = 30.0,
     ) -> Tuple[Path, Path]:
-        """通常撮像の自動命名 BMP を測定回数で照合し、高さ・コントラスト順で返す。
+        """通常撮像の自動命名 BMP を測定番号で照合し、高さ・コントラスト順で返す。
 
-        測定回数を省略すると、日時・測定回数・判定が同じ最初の組を返す。
+        測定番号を省略すると、日時・測定番号・判定が同じ最初の組を返す。
         96M16364、6-14 の自動命名を使う。別の回や CSV は receive_file で取得できる。
         待ち時間は2枚合計の秒数。タイムアウト時も受信済みの通知を保持する。
         受信メソッドは単一の呼び出し元から逐次使用する。
         """
-        if measurement is not None:
-            if type(measurement) is not int or measurement < 1:
-                raise ValueError("Expected a positive measurement count")
+        if measurement_number is not None:
+            if type(measurement_number) is not int or measurement_number < 1:
+                raise ValueError("Expected a positive measurement number")
         self._logger.info("Waiting for height and contrast images")
         pattern = re.compile(
             r"([0-9]{6}_[0-9]{6})_([0-9]{10})_IMG_(HEIGHT|CONTRAST)_(OK|NG)\.bmp",
@@ -128,9 +175,11 @@ class WI5000FTPServer:
                 path = self.receive_file(max(0.0, deadline - monotonic()))
                 received.append(path)
                 match = pattern.fullmatch(path.name)
-                if match and (measurement is None or int(match[2]) == measurement):
-                    stamp, count, kind, verdict = match.groups()
-                    pair = pairs.setdefault((stamp, count, verdict.upper()), {})
+                if match and (
+                    measurement_number is None or int(match[2]) == measurement_number
+                ):
+                    stamp, number, kind, verdict = match.groups()
+                    pair = pairs.setdefault((stamp, number, verdict.upper()), {})
                     pair[kind.upper()] = path
                     if len(pair) == 2:
                         height = pair["HEIGHT"]
@@ -139,7 +188,7 @@ class WI5000FTPServer:
                         received.remove(contrast)
                         return height, contrast
                 if monotonic() >= deadline and timeout > 0:
-                    raise TimeoutError(f"Incomplete images for {measurement}")
+                    raise TimeoutError(f"Incomplete images for {measurement_number}")
         finally:
             self._pending.extendleft(reversed(received))
 

@@ -1,7 +1,0 @@
-2026-12-14 11:16:06,487 INFO Output directory: /Users/nakada/zaiene_dev/wi5000/example/hardware_results/20261214_111606_487239
-2026-12-14 11:16:06,487 INFO Connecting to ('192.168.10.20', 8500) from ('192.168.10.30', 0)
-2026-12-14 11:16:06,491 INFO Connected from ('192.168.10.30', 57040)
-2026-12-14 11:16:06,492 INFO Entering run mode (R0)
-2026-12-14 11:16:06,493 ERROR Command failed: ER,R0,03 (コマンド動作禁止)
-2026-12-14 11:16:06,493 ERROR Measurement test failed (WI5000Error): ER,R0,03 (コマンド動作禁止)
-2026-12-14 11:16:06,493 INFO Closing WI-5000 connection

@@ -7,10 +7,19 @@ connect と close は TCP 接続の管理、read_result は 6-6 の結果出力�
 import logging
 import socket
 from collections import deque
+from decimal import Decimal
+from math import isfinite
 from time import monotonic
-from typing import Any, Dict, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from .wi5000_error import WI5000Error
+
+from .wi5000_format import WI5000Format
+
+try:
+    from pycomm3 import CIPDriver
+except ImportError:
+    CIPDriver = None
 
 __all__ = ["WI5000Driver", "WI5000Error"]
 
@@ -56,6 +65,11 @@ class WI5000Driver:
         self._socket: Optional[socket.socket] = None
         self._buffer = bytearray()
         self._results = deque()
+
+    @property
+    def connected(self) -> bool:
+        """制御用ソケットを保持しているかを返す。相手の生存確認は行わない。"""
+        return self._socket is not None
 
     def connect(self) -> None:
         """TCP 接続する。新しい接続では以前の未取得結果を破棄する。"""
@@ -153,6 +167,84 @@ class WI5000Driver:
             self.close()
             raise
 
+    def get_buffered_measurement_lines(
+        self,
+        finish_by: Optional[float] = None,
+    ) -> List[str]:
+        """受信済みの行を返す。単調時計の期限を指定した場合だけ途中の行も終端まで待つ。"""
+        sock = self._socket
+        if sock is None:
+            raise RuntimeError("Call connect() first")
+        previous = sock.gettimeout()
+        deadline = monotonic() + self._timeout
+        try:
+            sock.setblocking(False)
+            while True:
+                try:
+                    chunk = sock.recv(65536)
+                except BlockingIOError:
+                    break
+                if not chunk:
+                    if self._results or self._delimiter in self._buffer:
+                        break
+                    raise ConnectionError("WI-5000 closed the connection")
+                self._buffer.extend(chunk)
+                if monotonic() >= deadline:
+                    raise TimeoutError("Continuous data on command connection")
+        finally:
+            sock.settimeout(previous)
+        while self._delimiter in self._buffer:
+            self._results.append(self._receive(monotonic()))
+        lines = [line.decode("cp932", errors="replace") for line in self._results]
+        self._results.clear()
+        if finish_by is not None and self._buffer:
+            remaining = finish_by - monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Incomplete Ethernet result")
+            lines.append(self.read_result_text(timeout=remaining))
+        return lines
+
+    def buffer_measurement(self, timeout: float) -> None:
+        """画像転送中に測定行を終端まで取り込み、画像との照合用に保持する。"""
+        if not self._results:
+            self._results.append(self.read_result(timeout))
+
+    def get_measurement_data(
+        self,
+        layout: WI5000Format,
+        number: int,
+        deadline: float,
+    ) -> Tuple[str, Dict[str, Any], List[str]]:
+        """同じ測定の無手順出力を取得し、原文、項目別の値、別回の行を返す。"""
+        other = []
+        while True:
+            lines = self.get_buffered_measurement_lines(deadline)
+            if not lines:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Matching Ethernet result not received")
+                lines.append(self.read_result_text(timeout=remaining))
+            matches = []
+            for line in lines:
+                values = layout.parse(line, number)
+                if values is None:
+                    other.append(line)
+                else:
+                    matches.append((line, values))
+            if len(matches) > 1:
+                raise ValueError("Ambiguous Ethernet results for one trigger")
+            if matches:
+                line, values = matches[0]
+                return line, values, other
+
+    def get_controller_time(self) -> str:
+        """TR で本体の時計を YY-MM-DD HH:MM:SS として返す（9-20）。"""
+        fields = self._command("TR", 6)
+        if not all(field.isdecimal() and len(field) <= 2 for field in fields):
+            raise ValueError(f"Unexpected TR response: {fields}")
+        yy, mo, dd, hh, mi, ss = (field.zfill(2) for field in fields)
+        return f"{yy}-{mo}-{dd} {hh}:{mi}:{ss}"
+
     def read_result_text(
         self,
         timeout: Optional[float] = None,
@@ -161,28 +253,34 @@ class WI5000Driver:
         """結果を1行読み、区切りや符号を保った文字列で返す（6-6）。"""
         return self.read_result(timeout).decode(encoding)
 
-    def wait_for_measurement(
+    def get_measurement_record(
         self,
-        expected_count: Optional[int] = None,
+        expected_number: Optional[int] = None,
         timeout: Optional[float] = None,
     ) -> Tuple[int, str]:
-        """測定回数付きの結果出力を待ち、測定回数と結果行全体を返す（6-6）。
+        """WI が自動出力する測定テキスト1行を、測定番号と全文の組で返す（6-6）。
+
+        未着なら指定秒数まで待つ。本体の処理終了や画像保存の確認は行わない。
 
         本体の Ethernet 出力を「測定回数,測定値,…」の順に設定する。
-        expected_count 省略時は次の結果を受け取る。指定時は番号の不一致を
+        expected_number 省略時は次の結果を受け取る。指定時は番号の不一致を
         エラーにする。行は消費するので read_result を重ねて呼ぶ必要はない。
         """
-        self._logger.info(f"Waiting for measurement result: {expected_count}")
+        self._logger.info(f"Waiting for measurement result: {expected_number}")
         text = self.read_result_text(timeout)
-        count, separator, values = text.partition(",")
+        number_text, separator, values = text.partition(",")
         if not separator or not values.strip(", "):
-            raise ValueError(f"Expected measurement count and values: {text!r}")
-        if len(count) != 10 or not count.isascii() or not count.isdecimal():
-            raise ValueError(f"Expected a 10-digit measurement count: {text!r}")
-        number = int(count)
-        if expected_count is not None and number != expected_count:
+            raise ValueError(f"Expected measurement number and values: {text!r}")
+        if (
+            len(number_text) != 10
+            or not number_text.isascii()
+            or not number_text.isdecimal()
+        ):
+            raise ValueError(f"Expected a 10-digit measurement number: {text!r}")
+        number = int(number_text)
+        if expected_number is not None and number != expected_number:
             raise ValueError(
-                f"Expected measurement {expected_count}, received {number}",
+                f"Expected measurement {expected_number}, received {number}",
             )
         self._logger.info(f"Received result for measurement {number}")
         return number, text
@@ -281,17 +379,93 @@ class WI5000Driver:
             request += f",{capture}"
         self._command(request)
 
-    def get_measurement_status(self, cip: Any) -> Dict[str, bool]:
+    @staticmethod
+    def _validate_judgment_item(tool: int, item: int) -> None:
+        if type(tool) is not int or not 0 <= tool <= 999:
+            raise ValueError("Expected a three-digit tool number")
+        # プロファイル測定の項目 ID は測定番号を含み、4桁を超える（9-11）。
+        if type(item) is not int or item < 0:
+            raise ValueError("Invalid judgment item ID")
+
+    def get_judgment_limits(self, tool: int, item: int) -> Tuple[float, float]:
+        """DR で指定ツールの判定下限、上限を本体の単位で返す（9-12）。"""
+        self._validate_judgment_item(tool, item)
+        self._logger.info(f"Reading judgment limits: tool={tool}, item={item}")
+        prefix = f"DR,{tool:03d},{item:04d}"
+        (low,) = self._command(f"{prefix},1", 1)
+        (high,) = self._command(f"{prefix},0", 1)
+        lower, upper = float(low), float(high)
+        if not isfinite(lower) or not isfinite(upper) or lower > upper:
+            raise ValueError(f"Invalid judgment limits: {low}, {high}")
+        return lower, upper
+
+    @classmethod
+    def validate_judgment_limits(
+        cls,
+        tool: int,
+        item: int,
+        lower: float,
+        upper: float,
+    ) -> None:
+        """本体への送信前に判定対象と公差の形式を確認する。"""
+        cls._validate_judgment_item(tool, item)
+        for value in (lower, upper):
+            if type(value) not in (int, float) or not isfinite(value):
+                raise ValueError("Expected finite judgment limits")
+        if lower > upper:
+            raise ValueError("Lower limit exceeds upper limit")
+
+    def set_judgment_limits(
+        self,
+        tool: int,
+        item: int,
+        lower: float,
+        upper: float,
+    ) -> None:
+        """DW で公差を変更し、DR で照合する（9-11～9-12）。途中失敗時は復元しない。"""
+        self.validate_judgment_limits(tool, item, lower, upper)
+        old_lower, old_upper = self.get_judgment_limits(tool, item)
+        if (lower, upper) == (old_lower, old_upper):
+            return
+        self._logger.info(f"Setting limits: tool={tool}, item={item}, {lower}..{upper}")
+        # 新しい下限が旧上限を超えるときは、先に上限を広げる。
+        changes = [(1, lower, old_lower), (0, upper, old_upper)]
+        if lower > old_upper:
+            changes.reverse()
+        for side, value, old in changes:
+            if value != old:
+                self._command(
+                    f"DW,{tool:03d},{item:04d},{side},{Decimal(str(value)):f}"
+                )
+        if self.get_judgment_limits(tool, item) != (lower, upper):
+            raise ValueError(f"Judgment limits mismatch: tool={tool}, item={item}")
+
+    def get_measurement_status(self, cip: Optional[Any] = None) -> Dict[str, bool]:
         """EtherNet/IP の入力 Assembly 100 属性 3 を読み取る（9-72、9-74）。
 
         Args:
-            cip: 同じ本体に接続済みの pycomm3.CIPDriver。無手順通信とは別接続。
+            cip: 接続済みの CIPDriver。省略時だけこの照会で接続・切断する。
 
         Returns:
             9-72 の割付に従う信号の瞬時値。exposure_busy は撮像中、
             busy は測定処理またはコマンド処理中。ready はトリガー受付可。
             run は運転モード。各信号の OFF だけでは測定完了を判定できない。
         """
+        if cip is not None:
+            return self._get_measurement_status_read(cip)
+        if CIPDriver is None:
+            raise RuntimeError(
+                "状態不明。EtherNet/IP の読取りには pycomm3 が必要です。"
+            )
+        connection = CIPDriver(self._address[0])
+        try:
+            if not connection.open():
+                raise ConnectionError("状態不明。EtherNet/IP に接続できません。")
+            return self._get_measurement_status_read(connection)
+        finally:
+            connection.close()
+
+    def _get_measurement_status_read(self, cip: Any) -> Dict[str, bool]:
         self._logger.debug("Reading EtherNet/IP input assembly 100")
         response = cip.generic_message(
             service=b"\x0e",
@@ -351,7 +525,7 @@ class WI5000Driver:
 
     def export_history_images(
         self,
-        measurement: Union[int, str] = "NW",
+        measurement_number: Union[int, str] = "NW",
         *,
         ng_only: bool = False,
         usb_hdd: bool = False,
@@ -359,22 +533,22 @@ class WI5000Driver:
         """運転中に HS で本体履歴を外部媒体へ書き出す（96M16364、9-16）。
 
         Args:
-            measurement: 測定回数、最新の "NW"、または全件の "AL"。
+            measurement_number: 測定番号、最新の "NW"、または全件の "AL"。
             ng_only: True で総合 NG 履歴を選択する。
             usb_hdd: False は SD2、True は USB HDD に書き出す。
 
         本体の wi/hist/検査設定番号/年月日_時分秒 に同名ファイルがあれば
         上書きする。FTP 送信や PC への保存は行わない。
         """
-        self._logger.info(f"Exporting history images (HS): {measurement!r}")
-        if type(measurement) is int:
-            if not 1 <= measurement <= 1_000_000_000:
-                raise ValueError("Measurement count out of range")
-        elif measurement not in ("NW", "AL"):
-            raise ValueError("Expected a measurement count, NW or AL")
+        self._logger.info(f"Exporting history images (HS): {measurement_number!r}")
+        if type(measurement_number) is int:
+            if not 1 <= measurement_number <= 1_000_000_000:
+                raise ValueError("Measurement number out of range")
+        elif measurement_number not in ("NW", "AL"):
+            raise ValueError("Expected a measurement number, NW or AL")
         if not isinstance(ng_only, bool) or not isinstance(usb_hdd, bool):
             raise TypeError("ng_only and usb_hdd must be bool")
-        self._command(f"HS,{int(ng_only)},{measurement},{int(usb_hdd)}")
+        self._command(f"HS,{int(ng_only)},{measurement_number},{int(usb_hdd)}")
 
     def clear_error(self) -> None:
         """CE でエラー状態を解除する（9-6）。"""
