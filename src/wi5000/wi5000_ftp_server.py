@@ -29,6 +29,7 @@ class WI5000FTPServer:
         encoding: ファイル名と制御コマンドの文字コード。
         max_bytes: 1 ファイルの上限（バイト）。超過時は転送を拒否する。
         logger: XLogger または標準 logging 互換のロガー。
+        log_level: ロガー未指定時の標準 logging のレベル。
 
     同時接続は1台。PASV/EPSV と STOR による送信専用。
     FTP 上のフォルダーは仮想パス。保存にはファイル名だけを使い、上書きしない。
@@ -46,12 +47,16 @@ class WI5000FTPServer:
         encoding: str = "cp932",
         max_bytes: int = 16 * 1024 * 1024,
         logger: Optional[Any] = None,
+        log_level: Optional[str] = None,
     ):
         if not user or not isinstance(password, str):
             raise ValueError("FTP user and a string password are required")
         if timeout <= 0 or max_bytes < 1:
             raise ValueError("Timeout and transfer limits must be positive")
         if logger is None:
+            if log_level is None:
+                log_level = "INFO"
+            logging.basicConfig(level=log_level.upper())
             logger = logging.getLogger(__name__)
         self._logger = logger
         self._address = (local_ip, port)
@@ -70,7 +75,7 @@ class WI5000FTPServer:
 
     def start(self, save_dir: Union[str, Path]) -> int:
         """指定の既存フォルダーへ保存を開始し、制御ポート番号を返す。"""
-        self._logger.info(f"Starting FTP receiver on {self._address}")
+        self._logger.info(f"== WI5000FTPServer.start(address={self._address})")
         if self._thread is not None:
             raise RuntimeError("Already started")
         self._save_dir = Path(save_dir).resolve(strict=True)
@@ -95,7 +100,7 @@ class WI5000FTPServer:
 
         時間内に届かなければ TimeoutError。受信待ちの終了は測定を停止しない。
         """
-        self._logger.debug("Waiting for FTP file")
+        self._logger.debug("== WI5000FTPServer.receive_file()")
         if self._pending:
             return self._pending.popleft()
         try:
@@ -125,6 +130,7 @@ class WI5000FTPServer:
         parse: bool,
     ) -> Tuple[str, str, Dict[str, Any]]:
         """転送完了した結果ファイルを取得する。採用時は測定番号で行を照合する。"""
+        self._logger.info(f"== WI5000FTPServer.get_measurement_data(number={number})")
         while True:
             path = self.receive_file(timeout=max(0, deadline - monotonic()))
             if path.suffix.lower() == ".bmp" or not path.match(spec["filename"]):
@@ -159,10 +165,10 @@ class WI5000FTPServer:
         待ち時間は2枚合計の秒数。タイムアウト時も受信済みの通知を保持する。
         受信メソッドは単一の呼び出し元から逐次使用する。
         """
+        self._logger.info("== WI5000FTPServer.get_images()")
         if measurement_number is not None:
             if type(measurement_number) is not int or measurement_number < 1:
                 raise ValueError("Expected a positive measurement number")
-        self._logger.info("Waiting for height and contrast images")
         pattern = re.compile(
             r"([0-9]{6}_[0-9]{6})_([0-9]{10})_IMG_(HEIGHT|CONTRAST)_(OK|NG)\.bmp",
             re.IGNORECASE,
@@ -194,9 +200,9 @@ class WI5000FTPServer:
 
     def stop(self) -> None:
         """受信を終了する。転送途中のデータは破棄し、受信済みのデータは保持する。"""
+        self._logger.info("== WI5000FTPServer.stop()")
         if self._thread is None:
             return
-        self._logger.info("Stopping FTP receiver")
         self._stop.set()
         for sock in (self._control, self._data):
             if sock is not None:
@@ -217,7 +223,9 @@ class WI5000FTPServer:
                 self._control = control
                 try:
                     if peer[0] == self._host and not self._stop.is_set():
-                        self._logger.info(f"FTP connected from {peer}")
+                        self._logger.info(
+                            f"WI5000FTPServer._serve connected from {peer}"
+                        )
                         control.settimeout(self._timeout)
                         self._session(control)
                 except (OSError, UnicodeError) as exc:
@@ -261,7 +269,7 @@ class WI5000FTPServer:
                 elif command == "PASS":
                     logged_in = user_ok and arg == self._password
                     if not logged_in:
-                        self._logger.warning("FTP login failed")
+                        self._logger.warning("WI5000FTPServer._session login failed")
                         reply("530 Login incorrect")
                         break
                     reply("230 Logged in")
@@ -353,7 +361,7 @@ class WI5000FTPServer:
                 finally:
                     if not complete:
                         destination.unlink(missing_ok=True)
-                self._logger.info(f"Saved {destination}")
+                self._logger.info(f"WI5000FTPServer._store saved {destination}")
                 return "226 Transfer complete"
             finally:
                 data.close()

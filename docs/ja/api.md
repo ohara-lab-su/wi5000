@@ -1,0 +1,81 @@
+# WI5000Ctrl API 一覧
+
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://kengo-nakada.github.io/wi5000/en/api.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://kengo-nakada.github.io/wi5000/ja/api.html)
+
+[![GitHub](https://img.shields.io/badge/GitHub-kengo--nakada%2Fwi5000-181717?logo=github)](https://github.com/kengo-nakada/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://kengo-nakada.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
+
+`from wi5000 import WI5000Ctrl` で読み込みます。`wi_ip` は本体、`receiver_ip` は制御通信の送信元兼 FTP 受信側です。制御ポート `port=8500`、本体 FTP の `ftp_port=21`、自動受信の `receiver_port=2121` を区別してください。接続時の `timeout` は既定5秒です。個別の無手順操作は `connect()` 後に呼び、`finally` で `close()` します。
+
+## 接続とモード
+
+| API | 動作 |
+|---|---|
+| `connect()` / `close()` | 制御接続を開く。close は FTP 受信と FTP クライアントも終了 |
+| `echo(text="WI5000")` / `get_controller_time()` | 英数字1～128文字の往復確認と本体時計の読出し |
+| `get_mode()` / `set_mode(mode)` | RUN_MODE または SETUP_MODE を完全一致で指定。定数も使用可 |
+| `run_mode()` / `setup_mode()` | 運転／設定へ移行。内部トリガーでは運転移行で撮像開始 |
+| `is_maintenance_running()` | ヘッドのメンテナンス中なら True |
+| `clear_error()` / `save_settings()` | 本体のエラー解除／現在の検査設定と環境設定を保存 |
+
+## 測定条件
+
+| API | 動作 |
+|---|---|
+| `get_program()` / `set_program(card, number)` | SD 番号と検査設定番号。切替で未保存の変更が失われる |
+| `get_execution_condition()` / `set_execution_condition(number)` | 実行条件番号を照会／変更（0～99） |
+| `set_trigger_delay(delay_ms, capture=None)` | 遅延 0～999 ms。複数回撮像時のみ撮像回を指定 |
+| `get_judgment_limits(tool, item)` | 下限、上限をこの順に取得 |
+| `set_judgment_limits(tool, item, lower, upper)` | 即時変更と照合。失敗時に書込済みの値は残る |
+| `configure_measurement(*, condition=None, delay_ms=None)` | 運転中に指定項目を適用。引数なしでは SD、検査設定、実行条件を照会 |
+| `set_meas_defaults(*, program=None, condition=None, delay_ms=None, limits=None)` | Python 側の既定値を一括置換。引数なしで解除 |
+| `set_result_source(source)` | ethernet または ftp を採用。受信の有無は別設定 |
+
+## 測定と状態
+
+| API | 動作 |
+|---|---|
+| `meas(save_dir, …)` | 受信準備、TG 1回、画像照合、保存。オプションは下記参照 |
+| `start_measurement(cip=None)` | 必要時に運転へ移行し TG の受付まで待つ。画像の受信準備は呼出側で行う |
+| `trigger()` | TG を直接送信。meas と重ねると追加の撮像になる |
+| `is_busy(cip=None)` / `get_measurement_status(cip=None)` | 稼働の真偽値／state、run、ready、busy、exposure_busy を含む辞書 |
+| `set_trigger_enabled(enabled)` | 全トリガー入力を許可／禁止。受付済みの測定は継続 |
+| `set_all_measurement_outputs_enabled(enabled)` | 画像・結果・端子出力を一括制御。禁止すると出力バッファーも消去 |
+
+## 結果とファイル
+
+| API | 動作 |
+|---|---|
+| `get_measurement_results(save_dir)` | 最新の保存結果を返す。最新回が未保存なら FileNotFoundError |
+| `get_images(result=result)` | 保存済みの高さ画像とコントラスト画像のパスを順に返す。result 省略時は起動済み受信サーバーで待つ |
+| `read_result()` / `read_result_text()` | 無手順の1行を消費し、bytes または文字列で返す |
+| `get_buffered_measurement_lines()` / `get_measurement_record()` | 受信済みの完全な行を取得／先頭が10桁の測定番号の行を1件取得 |
+| `start_ftp_server(save_dir, user, password, *, port=21)` | 手動受信用。既存フォルダーと receiver_ip が必要。meas の自動受信とは併用不可 |
+| `receive_file(timeout=None)` / `stop_ftp_server()` | 保存完了した1件のパスを取得／待受を終了 |
+| `list_files(directory="")` / `download_file(remote_path, save_path)` | 本体 FTP の一覧取得／既存ファイルを上書きせずダウンロード |
+| `export_history_images(measurement_number="NW", *, ng_only=False, usb_hdd=False)` | 本体の履歴を SD2 または USB HDD へ書き出す。同名ファイルは上書き |
+
+## meas のオプションとエラー
+
+```python
+result = wi.meas(
+    save_dir,
+    condition=None,
+    delay_ms=None,
+    program=None,
+    limits=None,
+    timeout=60.0,
+    cip=None,
+    remote_dir=None,
+)
+```
+
+`program`、`condition`、`delay_ms`、`limits` は [測定条件](measurement.md) を参照してください。`timeout=60.0` は TG 受付後の秒数です。`cip` に接続済みの CIPDriver を渡すと前後の信号を確認します。`remote_dir` は本体の画像フォルダーから新しい画像を取得する場合に使い、FTP 結果ファイル受信とは併用できません。
+
+本体の ER 応答では `WI5000Error.command` と `code` を確認します。受信期限切れは `TimeoutError`、書式や判定の不整合は `ValueError` になります。測定が受理されたか分からない状態で TG を再送しないでください。測定・状態照会・結果取得の各サンプルは起動時に XLogger を1個作り、同名の .log に操作順と失敗理由を残します。既定は INFO です。状態照会の内部処理や命令名を追うには XLogger の log_level を "debug" にします。plot.py 単独実行時は画面だけに出力します。
+
+## 処理を担当するクラス
+
+- `WI5000Ctrl` が設定、受信開始、測定、照合、保存を順番に呼び出します。自分で開いた制御接続は測定後に閉じます。呼出側が開いた接続は正常終了時に維持し、受信異常時に閉じます。
+- `WI5000Driver` は無手順コマンドと測定行を読み分けます。状態信号は別の EtherNet/IP 接続で読みます。状態照会の `cip` を省略すると、その照会のために接続・切断します。渡した接続は呼出側で閉じます。
+- `WI5000FTPServer` は WI から送られてくるファイルを受信し、`WI5000FTPClient` は本体が公開するファイルを取得します。両者が受け持つ通信の向きは逆です。
+- `WI5000Format` が [出力列](format.md) を型付きの辞書に変換します。ロガーを初期化時に渡すと、各クラスの呼び出しを同じログで追跡できます。

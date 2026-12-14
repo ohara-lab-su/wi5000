@@ -9,6 +9,28 @@
 | 撮像中または処理中かを1回照会 | `PYTHONPATH=src python3 example/is_busy.py` |
 | 直近の測定結果と画像を表示 | `PYTHONPATH=src python3 example/get_measurement_results.py` |
 
+## 操作ログ
+
+3本とも `xlogger-py` の `XLogger` を使う。確認環境は Python 3.12.11、xlogger-py 0.3.0。上の python3 はこのパッケージが入った環境で実行する。各スクリプトは画面と、スクリプトと同じディレクトリのログファイルに出力する。
+
+| スクリプト | 追記するファイル |
+|---|---|
+| meas.py | `example/meas.log` |
+| is_busy.py | `example/is_busy.log` |
+| get_measurement_results.py | `example/get_measurement_results.log` |
+
+日付・時刻、スクリプト名、プロセス ID、レベル、クラス名とメソッド名で追跡できる。各クラスのメソッド内で同じ XLogger に直接記録する。通常の操作は INFO、状態照会・送受信した命令名は DEBUG、通信異常は WARNING または ERROR。既定は INFO。状態照会の内部処理も追う場合は起動時の XLogger で `log_level="debug"` にする。plot.py の単独起動時は画面だけに出力する。受信原文は件数だけを記録し、内容は `result["result_lines"]` から確認する。測定別の `results/<実行日時>/run.log` は独立した記録で、meas.log の保存先表示から対応を確認できる。
+
+自分のスクリプトでも、同じロガーを初期化時に渡す。
+
+```python
+from x_logger import XLogger
+from wi5000 import WI5000Ctrl
+
+logger = XLogger(logger_name="wi5000", log_mode="file", log_name="wi5000.log", log_level="info")
+wi = WI5000Ctrl(logger=logger)
+```
+
 ## 開始
 
 `wi.meas(save_dir)` が接続、撮像、画像取得、照合、保存、切断まで行う。
@@ -19,21 +41,81 @@
 設定画面を閉じ、別のトリガーや未転送画像がない状態で使う。
 隔離 LAN 専用。WI は 192.168.10.20、Mac は 192.168.10.30。
 開始時に Mac で FTP 受信を開始し、必要なら運転に移行する。実行条件と撮像遅延は既定で変更しない。
-変更する場合は meas の condition（登録番号 0～99）、delay_ms（0～999 ms）に指定する。自動復元しない。
+測定条件の指定方法と本体への影響は以下を参照。
 
 測定開始後は、同じ測定の高さ・コントラスト BMP と有効な結果出力を待つ。TG 受付後の待ち時間は既定60秒。再実行すると新たに測定する。
 画像の［出力処理優先］は画像用メモリー満杯時に画像出力を優先する設定で、測定テキストの到着や処理終了を保証しない。
 
-## 主要な操作例
-
-[meas.py](meas.py) の `check_settings(wi)` は照会だけを行う。測定せずに確認する場合は example ディレクトリから次の例を使う。インポート時に TG は送られない。
+## 検査の合否と戻り値
 
 ```python
+result = wi.meas(save_dir)
+if result["result"]:
+    logger.info("Inspection passed")
+else:
+    logger.info("Inspection failed")
+```
+
+WI 本体が［表示 / 出力設定］→［判定設定］→［総合判定］で選んだツールをもとに判定する（6-3）。自動命名の高さ・コントラスト画像の日時・番号・総合判定が一致した組を使う（6-14）。テキストにも総合判定を出力するなら列を `judgments.overall` とする。採用経路でこの列を読むと画像と照合する。判定の不一致や受信失敗は例外になり、合否を返さない。
+
+| キー | 中身 |
+|---|---|
+| `result` | 検査の総合判定。OK は True、NG は False。旧記録の verdict は読込時に変換 |
+| `measurements` | ツールの測定値。列名と単位は WI の設定に合わせる |
+| `judgments` | 選択したテキストの判定値。0 が OK、1 が NG（6-6、6-13） |
+| `hardware`、`metadata` | 本体の累積値と測定ごとの付帯情報。未設定の列は含まない |
+| `card`、`program`、`condition` | 照会した SD 番号、検査設定番号、実行条件番号 |
+| `requested_delay_ms`、`limits` | 指定した遅延と照合済みの公差。未指定は None と空リスト。本体の全設定一覧ではない |
+| `measurement_number`、`image_timestamp` | 画像名の累積番号と日時 |
+| `height_path`、`contrast_path` | 高さ・コントラスト画像の保存先 |
+| `completion`、`status_after` | 画像ペア取得の確認。cip 指定時のみ本体の非稼働も確認し状態を記録 |
+| `result_source`、`result_lines`、`other_lines`、`ftp_file` | 採用経路、採用原文、その他の TCP 行、FTP 結果ファイル名（受信時のみ） |
+| `output_config` | 今回適用した受信書式 |
+| `wi_ip`、`receiver_ip`、`mode`、`maintenance_before` | 接続先・受信側、モード、測定前のメンテナンス状態 |
+| `controller_time_before`、`local_start`、`image_elapsed_s` | 測定前の本体時計、Mac の開始日時、開始から画像取得までの経過秒数 |
+
+## 測定前に決める条件
+
+本体マニュアル 96M16364 のページを示す。実機のヘッド型式、設置距離、登録ツール、公差は未確認。
+
+| 条件 | 設定または確認方法 | 参照 |
+|---|---|---|
+| ヘッドと対象物の距離 | 基準距離 18 mm。標準は ±0.7 mm、高速は ±0.35 mm の Z 範囲に対象面を配置する。設置距離を自動測定する機能は本サンプルにない | 10-2、10-5 |
+| XY 視野 | WI-001 は 1×1 mm、WI-004 は 4×4 mm、WI-010 は 10×10 mm。［撮像設定］でヘッド型式と周期を確認 | 3-2、10-2 |
+| 距離の確認に使う値 | 高さ測定の Z は基準距離を原点とする高さ、H は指定した基準面の法線方向の高さ。対象面の領域を指定して平均 Z（8067）、最小 Z（8062）、最大 Z（8055）、有効画素数（8089）を確認する。画像輝度から実距離は求めない | 4-3、4-6、4-72 |
+| スキャン・撮像 | 通常撮像・外部 Ethernet トリガーで TG 1回。同じ測定に2～8回の撮像を使う設定は本体側で、本サンプルの対象外。内部の Z 走査回数を指定する無手順命令は一覧にない。撮像タイミングは速度優先／精度優先 | 3-4、3-5、9-3 |
+| 検出範囲と測定領域 | ［撮像設定］→［検出設定］で光量しきい値、検出面、検出しきい値、XY・Z マスクを指定。各ツールで基準面と測定領域、検出条件を設定 | 3-3、4-6 |
+| 合否 | 各ツールで測定項目、単位、下限・上限を決め、総合判定の対象を選ぶ。実行条件番号は実行するツールを切り替える | 4-6、6-3、6-18 |
+
+距離、視野、測定領域や撮像回数を直接書き換える引数はない。本体で用途ごとに検査設定を登録し、切り替え先でも通常撮像・外部トリガーと出力書式を確認する。
+
+### Python から指定する条件
+
+以下は書式例。数値は実機の推奨値ではない。
+
+```python
+wi.set_meas_defaults(program=(1, 2), condition=1, delay_ms=10)
+result = wi.meas(save_dir, delay_ms=0, limits=[(1, 8087, -0.01, 0.01)])
+```
+
+- 各項目は `meas()` の明示値、同じインスタンスの既定値、本体の現行値の順に使う。例では遅延 0 ms が優先される。次回は既定の 10 ms を使う。`set_meas_defaults()` は既定値一式を置換し、引数なしで全解除する。これ自体は本体に送信しない。
+- `program=(SD番号, 検査設定番号)` は SD 1～2、番号 0～999。現在と違う場合だけ PW で切り替える。未保存の変更は破棄され、環境設定が保存される（9-7）。
+- `condition` は 0～99（EXW/EXR）、`delay_ms` は 0～999 ms（CTD、読戻し不可）。本体設定の自動復元は行わない（9-8、9-10～9-11）。
+- `limits` は (ツール番号, 項目 ID, 下限, 上限) のリスト。例の 8087 は高さ測定の平均 H。単位は本体の設定に従う。別の検査設定を引数で選ぶときは既定の公差を流用せず、明示する。`limits=[]` は公差の書き込みを省く。既に本体にある公差は残る。
+- 接続済みの運転中は `wi.get_judgment_limits(1, 8087)` で下限・上限を照会できる。`wi.set_judgment_limits(1, 8087, -0.01, 0.01)` は即時変更する。DR で両端を数値として読める項目が対象。DW で変更後に DR で照合する。失敗時は測定を開始せず、書込済みの変更は残る（4-72、9-11～9-12）。
+
+## 主要な操作例
+
+[meas.py](meas.py) の `check_settings(wi, logger)` は照会だけを行う。測定せずに確認する場合は example ディレクトリから次の例を使う。インポート時に TG は送られない。
+
+```python
+from x_logger import XLogger
 from meas import check_settings
 from wi5000 import WI5000Ctrl
 
-wi = WI5000Ctrl(wi_ip="192.168.10.20", receiver_ip="192.168.10.30")
-check_settings(wi)
+logger = XLogger(log_level="info", logger_name="wi5000_settings")
+wi = WI5000Ctrl(logger=logger, wi_ip="192.168.10.20", receiver_ip="192.168.10.30")
+check_settings(wi, logger)
 ```
 
 `wi.echo()` は無手順コマンド EC で送った文字列と返信を比較する。既定の WI5000 は送信側が決めた試験文字列であり、機種識別や READY の確認には使えない。時計は TR で別に読み取る。
@@ -47,14 +129,14 @@ check_settings(wi)
 ```python
 wi.connect()
 try:
-    print(wi.get_mode())
+    logger.info(f"get_mode = {wi.get_mode()}")
     # wi.set_mode(wi.RUN_MODE)  # 外部トリガー設定を確認してから運転へ移行
     if wi.get_mode() == wi.RUN_MODE:
-        print(wi.get_program())
-        print(wi.get_execution_condition())
+        logger.info(f"get_program = {wi.get_program()}")
+        logger.info(f"get_execution_condition = {wi.get_execution_condition()}")
         # wi.set_execution_condition(1)  # 登録済みの番号を選択
         # wi.set_trigger_delay(10)  # 通常撮像の遅延を ms で設定
-        print(wi.configure_measurement())
+        logger.info(f"configure_measurement = {wi.configure_measurement()}")
     # wi.set_mode(wi.SETUP_MODE)  # 測定と出力の完了後に設定へ移行
 finally:
     wi.close()
@@ -63,6 +145,8 @@ finally:
 `wi.start_measurement()` は接続中に TG の受付までを行う。WI の自動出力は継続するため、必要な受信準備は呼び出し前に済ませる。`wi.meas()` が内部で呼ぶので、同じ測定に両方を使わない。
 
 ## 測定情報の設定
+
+[format.json の詳しい書き方](format.md) に、WI の FTP と Ethernet の各画面から列を転記する手順、項目対応表、両経路で受信する例を示す。
 
 [format.json](format.json) は `WI5000Ctrl(format_file=...)` にパスを渡し、`meas()` のたびに読み込む。WI の設定は変更しない。
 WI の［Ethernet（無手順）］と［FTP］それぞれの出力の有無を enabled、出力順を fields に合わせる。
@@ -102,6 +186,8 @@ EXPOSURE_BUSY は撮像中、BUSY は測定またはコマンド処理中。RUN 
 
 Mac 上の results/実行日時/ に run.log、BMP 2枚、measurement.json を保存する。
 `wi.get_measurement_results(save_dir)` は最新の測定辞書を返す。`wi.get_images(result=result)` はその回の高さ・コントラスト画像のパスを返す。実機との通信は行わない。表示には example/plot.py の show_images を使い、Matplotlib で preview.png を新規保存する。
+画像だけを再表示するときは、リポジトリ直下から `PYTHONPATH=src python3 example/plot.py` を実行する。測定番号、総合判定、設定済みのツール測定値も図に載せる。Matplotlib の Agg 環境では画面を開かず保存先を表示する。既存の preview.png は上書きしない。測定直後にも表示する場合は meas.py の import と show_images のコメントを両方外す。
+
 画像の画素値を物理単位の高さとしては扱わない。最新回が未保存なら以前の回を代用しない。
 
 ## WI 側の準備

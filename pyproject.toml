@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wi5000"
+version = "0.0.0"
+description = "Control KEYENCE WI-5000 instruments and collect inspection results and images."
+readme = "README.md"
+requires-python = ">=3.9"
+keywords = ["KEYENCE", "WI-5000", "inspection", "metrology"]
+
+[project.optional-dependencies]
+status = ["pycomm3"]
+examples = ["xlogger-py", "pycomm3", "matplotlib"]
+
+[project.urls]
+Documentation = "https://ohara-lab-su.github.io/wi5000/en/"
+Source = "https://github.com/ohara-lab-su/wi5000"
+Changelog = "https://github.com/ohara-lab-su/wi5000/blob/main/CHANGELOG.md"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["wi5000", "wi5000.*"]
+namespaces = false
