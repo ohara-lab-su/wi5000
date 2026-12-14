@@ -14,3 +14,7 @@ work/
 *update*.sh
 
 example_inside/
+
+# WI-5000 gRPC server log and daily backups
+server.log
+server.log.*

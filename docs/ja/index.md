@@ -1,8 +1,8 @@
-# wi5000 利用ガイド v0.0.0
+# wi5000 利用ガイド v0.1.0
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://kengo-nakada.github.io/wi5000/en/) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://kengo-nakada.github.io/wi5000/ja/)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/)
 
-[![GitHub](https://img.shields.io/badge/GitHub-kengo--nakada%2Fwi5000-181717?logo=github)](https://github.com/kengo-nakada/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://kengo-nakada.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
 
 KEYENCE WI-5000 で1回の検査を行い、合否・測定情報・画像を対応付けて保存する Python ライブラリです。
 
@@ -15,6 +15,19 @@ KEYENCE WI-5000 で1回の検査を行い、合否・測定情報・画像を対
 
 **初めて使う場合は、まず本体のトリガー設定を確認してください。** 現行版は模擬通信で検証しています。実機の信号割付・結果ファイル形式・検査条件は接続先で確認が必要です。
 
+## v0.1.0 の使い方
+
+直接接続の例は `example/local/`、同期 gRPC の例は `example/` にあります。別 PC から操作する場合は装置 PC で `python3 example/server.py` を起動してください。接続先は `example/config_wi5000.yml`、画像名と結果の列順は `example/local/format.json` で指定します。
+
+| 目的 | 呼び出し | トリガー |
+|---|---|---|
+| 新しい検査を行い保存 | `wi.meas(save_dir)` | 1回 |
+| 直前の画像を行列で取得 | `wi.get_last_measurement()` | なし |
+| 最新の保存記録を取得 | `wi.get_measurement_results(save_dir)` | なし |
+| 保存済み画像のパスを確認 | `wi.get_images(result=result)` | なし |
+
+[測定結果の読み分け](measurement.md) と [同期クライアントの設定](setup.md) にコード例があります。
+
 ```{toctree}
 :maxdepth: 2
 
@@ -24,4 +37,4 @@ format
 api
 ```
 
-[サンプル](https://github.com/kengo-nakada/wi5000/tree/main/example) · [変更履歴](https://github.com/kengo-nakada/wi5000/blob/main/CHANGELOG.ja.md)
+[サンプル](https://github.com/ohara-lab-su/wi5000/tree/main/example) · [変更履歴](https://github.com/ohara-lab-su/wi5000/blob/main/CHANGELOG.ja.md)

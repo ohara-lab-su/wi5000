@@ -1,12 +1,12 @@
 # Output mapping with format.json
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://kengo-nakada.github.io/wi5000/en/format.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://kengo-nakada.github.io/wi5000/ja/format.html)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/format.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/format.html)
 
-[![GitHub](https://img.shields.io/badge/GitHub-kengo--nakada%2Fwi5000-181717?logo=github)](https://github.com/kengo-nakada/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://kengo-nakada.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
 
 ## Select the receiving paths
 
-[example/format.json](https://github.com/kengo-nakada/wi5000/blob/main/example/format.json) describes the columns received by the Mac. Each `meas()` call reloads it. Configure the controller separately. The supplied example waits for one TCP record. Its empty `fields` array preserves the raw line in `result["result_lines"]`.
+[example/local/format.json](https://github.com/ohara-lab-su/wi5000/blob/main/example/local/format.json) describes the columns received by the Mac. Each `meas()` call reloads it. Configure the controller separately. The supplied example waits for one TCP record. Its empty `fields` array preserves the raw line in `result["result_lines"]`.
 
 | Required text | ethernet.enabled | ftp.enabled | result_source |
 |---|---|---|---|
@@ -15,7 +15,13 @@
 | Both | true | true | Choose either source |
 | Images only | false | false | Leave `"ethernet"` in the file. The returned source is None |
 
-All cases require both images. `ftp.enabled` controls measurement text files only. The WI has independent settings for image output, FTP results and Ethernet records.
+In `format.json`, set `image_names` to the labels between `_IMG_` and the final `_OK.bmp` or `_NG.bmp` in the automatic filenames, in output order. The default is `["HEIGHT", "CONTRAST"]`. Match the actual capture suffixes, for example `["HEIGHT_1", "CONTRAST_1", "HEIGHT_2"]`. All configured labels must arrive with a common timestamp, counter and decision. Missing outputs time out. Omitting labels can lose later arrivals. This setting does not configure the instrument or issue extra triggers.
+
+All cases require all configured images. `ftp.enabled` controls measurement text files only. The WI has independent settings for image output, FTP results and Ethernet records.
+
+## Image names and returned data
+
+Supply a nonempty list of unique labels in `image_names`. Use uppercase `HEIGHT` or `CONTRAST`, optionally followed by an underscore and digits. For a controller sending only a height image, set `"image_names": ["HEIGHT"]`. Read the saved path from `result["image_paths"]["HEIGHT"]` and the image array from `last["images"]["HEIGHT"]`, where `last` is the return value of `wi.get_last_measurement()`.
 
 ## Copy the WI column order
 
@@ -57,7 +63,7 @@ This example assumes FTP sends `0000000126,+0.025,0000018.5,0` and TCP sends `00
 | `result["measurements"]["mean_h"]` | 0.025 in the configured unit |
 | `result["metadata"]["measurement_time_ms"]` | 18.5 ms. `trigger_interval_ms` is also numeric. Other metadata values are strings |
 | `result["judgments"]["overall"]` | 0 means OK and 1 means NG. A conflict with the image decision raises an exception |
-| `result["result"]` | True if the image pair also says OK |
+| `result["result"]` | True if the image set also says OK |
 
 Use unique `group.key` names. Include `hardware.total_measurements` to select one matching row from a multi-record file. Multiple matches raise an error.
 
@@ -69,4 +75,4 @@ When both paths are enabled, the client waits for both. Selecting FTP still read
 
 The receiver supports new files via STOR up to 16 MiB per file. Overwriting an existing file and appending via APPE are unsupported. `header: true` skips the first line. A correct column count cannot detect swapped columns. Compare the raw record against `output_config` in `measurement.json`.
 
-See manual 96M16364, sections 6-6, 6-13 and 6-14, and the [detailed mapping example in Japanese](https://github.com/kengo-nakada/wi5000/blob/main/example/format.md).
+See manual 96M16364, sections 6-6, 6-13 and 6-14, and the [detailed mapping example in Japanese](https://github.com/ohara-lab-su/wi5000/blob/main/example/local/format.md).

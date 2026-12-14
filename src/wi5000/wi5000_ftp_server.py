@@ -10,7 +10,7 @@ from pathlib import Path
 from queue import Empty, Queue
 from threading import Event, Thread
 from time import monotonic
-from typing import Any, Dict, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from .wi5000_format import WI5000Format
 
@@ -153,46 +153,74 @@ class WI5000FTPServer:
                 row, values = matches[0]
                 return path.name, row, values
 
+    # 96M16364、6-14。複数回撮像では画像種別の後に撮像回が付く。
+    IMAGE_NAME = re.compile(
+        r"([0-9]{6}_[0-9]{6})_([0-9]{10})_IMG_"
+        r"((?:HEIGHT|CONTRAST)(?:_[0-9]+)?)_(OK|NG)\.bmp",
+        re.IGNORECASE,
+    )
+
+    @staticmethod
+    def validate_image_names(names: List[str]) -> None:
+        """自動命名の画像名を検査する。
+
+        HEIGHT、CONTRAST または末尾に撮像回の数字を付けた HEIGHT_1 などを使う。
+        空のリスト、重複、形式の異なる名前は ValueError とする。
+        """
+        if not isinstance(names, list) or not names:
+            raise ValueError("image_names must be a non-empty list")
+        for name in names:
+            if not isinstance(name, str) or not re.fullmatch(
+                r"(HEIGHT|CONTRAST)(_[0-9]+)?",
+                name,
+            ):
+                raise ValueError(f"Invalid image name: {name}")
+        if len(set(names)) != len(names):
+            raise ValueError("Duplicate image name")
+
     def get_images(
         self,
         measurement_number: Optional[int] = None,
         timeout: float = 30.0,
-    ) -> Tuple[Path, Path]:
-        """通常撮像の自動命名 BMP を測定番号で照合し、高さ・コントラスト順で返す。
+        *,
+        image_names: Optional[List[str]] = None,
+    ) -> Tuple[Path, ...]:
+        """同じ日時・測定番号・判定の画像を指定順に返す。
 
-        測定番号を省略すると、日時・測定番号・判定が同じ最初の組を返す。
-        96M16364、6-14 の自動命名を使う。別の回や CSV は receive_file で取得できる。
-        待ち時間は2枚合計の秒数。タイムアウト時も受信済みの通知を保持する。
+        image_names 省略時は HEIGHT、CONTRAST の順。指定時は全項目が揃うまで
+        timeout 秒待ち、保存先を Path のタプルで返す。
+        画像以外と別の測定の通知は保持し、タイムアウト時も通知を戻す。
         受信メソッドは単一の呼び出し元から逐次使用する。
         """
         self._logger.info("== WI5000FTPServer.get_images()")
         if measurement_number is not None:
             if type(measurement_number) is not int or measurement_number < 1:
                 raise ValueError("Expected a positive measurement number")
-        pattern = re.compile(
-            r"([0-9]{6}_[0-9]{6})_([0-9]{10})_IMG_(HEIGHT|CONTRAST)_(OK|NG)\.bmp",
-            re.IGNORECASE,
-        )
+        if image_names is None:
+            image_names = ["HEIGHT", "CONTRAST"]
+        self.validate_image_names(image_names)
         deadline = monotonic() + timeout
         received = []
-        pairs = {}
+        groups = {}
         try:
             while True:
                 path = self.receive_file(max(0.0, deadline - monotonic()))
                 received.append(path)
-                match = pattern.fullmatch(path.name)
+                match = self.IMAGE_NAME.fullmatch(path.name)
                 if match and (
                     measurement_number is None or int(match[2]) == measurement_number
                 ):
-                    stamp, number, kind, verdict = match.groups()
-                    pair = pairs.setdefault((stamp, number, verdict.upper()), {})
-                    pair[kind.upper()] = path
-                    if len(pair) == 2:
-                        height = pair["HEIGHT"]
-                        contrast = pair["CONTRAST"]
-                        received.remove(height)
-                        received.remove(contrast)
-                        return height, contrast
+                    stamp, number, name, verdict = match.groups()
+                    group = groups.setdefault((stamp, number, verdict.upper()), {})
+                    name = name.upper()
+                    if name not in image_names or name in group:
+                        raise ValueError(f"Unexpected image: {path.name}")
+                    group[name] = path
+                    if len(group) == len(image_names):
+                        paths = tuple(group[key] for key in image_names)
+                        for item in paths:
+                            received.remove(item)
+                        return paths
                 if monotonic() >= deadline and timeout > 0:
                     raise TimeoutError(f"Incomplete images for {measurement_number}")
         finally:

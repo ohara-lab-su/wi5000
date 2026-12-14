@@ -1,14 +1,40 @@
 # 接続と本体設定
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://kengo-nakada.github.io/wi5000/en/setup.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://kengo-nakada.github.io/wi5000/ja/setup.html)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/setup.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/setup.html)
 
-[![GitHub](https://img.shields.io/badge/GitHub-kengo--nakada%2Fwi5000-181717?logo=github)](https://github.com/kengo-nakada/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://kengo-nakada.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
 
 ## 実行環境
 
-v0.0.0 は Python 3.9 以上を対象としています。リポジトリ直下で `python3 -m pip install '.[examples]'` を実行すると、サンプル用の XLogger、状態照会用の pycomm3、表示用の Matplotlib をまとめて導入できます。基本制御だけなら `python3 -m pip install .`、状態照会も使う場合は `python3 -m pip install '.[status]'` を使います。
+v0.1.0 は Python 3.9 以上を対象としています。リポジトリ直下で `python3 -m pip install '.[examples]'` を実行すると、サンプル用の XLogger と grpc-frame、状態照会用の pycomm3、表示用の Matplotlib をまとめて導入できます。基本制御だけなら `python3 -m pip install .`、状態照会も使う場合は `python3 -m pip install '.[status]'` を使います。
 
 リポジトリ直下で `export PYTHONPATH=src` を実行します。`python3` が使用する環境で `from x_logger import XLogger` を読み込めることを確認してください。サンプルの確認環境は Python 3.12.11、xlogger-py 0.3.0 です。状態照会には pycomm3、表示には Matplotlib が必要です。
+
+## 接続設定
+
+ローカル測定、状態照会、gRPC サーバー、クライアントは起動時に `example/config_wi5000.yml` を読みます。初期化時に `config` を渡すと、IP・ポートを含む設定一式に Config の値が使われます。YAML で省略した項目も Config の既定値になります。直接引数を使う場合は `config` を省略してください。接続先を変更したら該当プロセスを再起動してください。YAML のみを追加するには `python3 -m pip install '.[config]'` を使います。`.[examples]` と `.[grpc]` にも PyYAML が含まれます。
+
+- `SERVER_HOST` は gRPC 待受先、`SERVER_IP` は利用 PC から見た接続先です。`SERVER_PORT` は共通です。`TIMEOUT` は RPC の期限（秒）で、null は無期限です。
+- `WI_IP`、`WI_PORT`、`WI_TIMEOUT` は本体の無手順通信に使います。`WI_DELIMITER` は行終端（CR または CRLF）、`FTP_ENCODING` は FTP の文字コードです。`FTP_PORT` は本体からファイルを取得するときの本体側ポートです。
+- `RECEIVER_IP` は装置 PC の送信元・受信 IP です。`RECEIVER_PORT`、`RECEIVER_USER`、`RECEIVER_PASSWORD` は WI からの FTP 受信用です。利用 PC には認証情報を配布せず、gRPC とログの項目だけを置けます。
+- `FORMAT_FILE` は YAML からの相対パスです。出力列は引き続き `local/format.json` に定義します。
+
+以下は起動済みのサーバーに対する状態照会です。装置 PC にも状態照会用の pycomm3 が必要です。
+
+```python
+from wi5000.config import Config
+from wi5000.server_grpc import DeviceProxy
+from x_logger import XLogger
+
+config = Config("example/config_wi5000.yml")
+logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
+wi = DeviceProxy("WI5000Ctrl", config=config, logger=logger)
+try:
+    busy = wi.is_busy()
+    logger.info(f"Busy = {busy}")
+finally:
+    wi.close_channel()
+```
 
 ## 通信の向き
 
@@ -24,7 +50,7 @@ v0.0.0 は Python 3.9 以上を対象としています。リポジトリ直下�
 
 1. ［撮像設定］→［トリガー］で外部 Ethernet トリガーを選び、［応用設定］で通常撮像にします。内部トリガーでは運転移行で繰り返し撮像が始まります。複数回撮像は1測定に複数の入力が必要です。
 2. ［環境設定］→［外部入出力設定］→［FTP］の本機から外部サーバーへ送る設定に、Mac の IP、ポート 2121、パッシブモード、ユーザー `wi`、サンプルと同じパスワードを指定します。WI 自身の待受ポートは別の設定です。
-3. ［表示 / 出力設定］→［画像出力］で FTP、毎回出力、自動命名を指定します。高さとコントラストの両画像を送ります。ほかのトリガーと未転送画像がないことを確認します。
+3. ［表示 / 出力設定］→［画像出力］で FTP、毎回出力、自動命名を指定します。本体で選択した画像と `image_names` を一致させます。ほかのトリガーと未転送画像がないことを確認します。
 4. 数値や判定も受け取る場合は、［Ethernet（無手順）］と［FTP］で使用する項目を選び、[出力書式](format.md) に反映します。設定画面を閉じます。
 
 ## 撮像せずに接続を確認する
@@ -33,13 +59,11 @@ v0.0.0 は Python 3.9 以上を対象としています。リポジトリ直下�
 from x_logger import XLogger
 
 from wi5000 import WI5000Ctrl
+from wi5000.config import Config
 
-logger = XLogger(log_level="info", logger_name="wi5000_client")
-wi = WI5000Ctrl(
-    wi_ip="192.168.10.20",
-    receiver_ip="192.168.10.30",
-    logger=logger,
-)
+config = Config("example/config_wi5000.yml")
+logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
+wi = WI5000Ctrl(config=config, logger=logger)
 wi.connect()
 try:
     logger.info(f"Echo = {wi.echo()}, controller time = {wi.get_controller_time()}")
@@ -51,3 +75,33 @@ finally:
 `echo()` は EC で送った文字列の一致を検査します。既定の返信 `WI5000` は送信文字列です。機種やトリガー受付可否は識別できません。照会できたら [測定と保存](measurement.md) に進みます。
 
 本体ユーザーズマニュアル 96M16364 の 3-4～3-5、6-6、6-13～6-14、8-2～8-4、9-6、9-17、9-20 を参照してください。
+
+## gRPC で測定して利用 PC で画像を見る
+
+両方の PC でリポジトリ直下から `python3 -m pip install '.[examples]'` を実行します。WI 本体の外部トリガーと出力設定を確認してから、装置側でサーバーを起動します。以下のうち撮像するのは `meas.py` だけです。ローカル例との重複実行に注意してください。
+
+| 場所と操作 | コマンド |
+|---|---|
+| 装置側 Mac で起動 | `python3 example/server.py` |
+| 利用 PC で1回測定して保存・表示 | `python3 example/meas.py` |
+| 利用 PC で状態照会 | `python3 example/is_busy.py` |
+| 利用 PC で最新回を再取得 | `python3 example/get_measurement_results.py` |
+| サーバーの直前画像を再表示 | `python3 example/plot_measurement.py` |
+
+既定は同一 PC 用の `127.0.0.1:50051` です。別 PC で使う場合はYAML の `SERVER_HOST` と `SERVER_IP` に、利用 PC から届く Mac の IP を設定します。認証・暗号化がないため信頼できる隔離 LAN 内に限定してください。WI から Mac への FTP 送信先 `192.168.10.30:2121` は独立した設定です。
+
+装置 PC の画面と `server.log` に設定ファイル、接続先、待受開始、状態の変化、測定番号・合否・所要時間、転送件数・容量、エラー、停止を記録します。日付が変わった後の最初の出力でログを切り替え、過去30世代を保持します。待受開始時点では WI 本体への接続は未確認です。送出完了後の保存結果は利用 PC 側で確認してください。
+
+`SERVER_LOG_DIR` に既存のディレクトリを指定します。相対パスは YAML 基準です。省略、`null`、指定先が存在しない場合は、起動時のカレントディレクトリに `server.log` を作成します。
+
+サーバーは `example/local/format.json` を読み、`example/server_results/` に原本を保存します。利用 PC の `example/results/` に同じ日時のフォルダーを作り、測定辞書・設定した全 BMP・ログ・設定時の FTP 結果ファイルを保存します。再表示するにはサーバー起動中に `python3 example/plot_measurement.py` を実行します。別のクライアントからも直前の画像行列を取得できます。再測定やファイル転送・保存は行いません。
+
+同期 `DeviceProxy` で `WI5000Ctrl` の全公開メソッドを使えます。`wi.close()` は装置 PC の共有機器接続を閉じます。利用 PC だけを終了するときは `wi.close_channel()` を使います。
+
+直接接続先を指定するときは `wi = DeviceProxy("WI5000Ctrl", server_ip="127.0.0.1", server_port=50051, logger=logger)` とします。`cip` 指定時も接続オブジェクトは転送せず、装置 PC で EtherNet/IP の状態を読みます。
+
+`download_file()` の保存先と `start_ftp_server()` の保存先は利用 PC のパスです。後者では装置 PC で FTP 受信を開始し、`receive_file()` または `get_images()` で利用 PC に転送します。`get_images(result=...)` は取得済みの画像を利用 PC で確認します。
+
+本体 FTP の匿名利用には既定引数を使います。登録アカウントでの単独取得には `FTP_USER` と `FTP_PASSWORD`、単独受信には `RECEIVER_USER` と `RECEIVER_PASSWORD` を両 PC で揃え、メソッドにも同じ値を指定します。引数は利用 PC で照合し、装置 PC は自身の設定で接続します。認証情報は RPC に載せません。`meas()` の自動受信には装置 PC の設定だけを使います。
+
+測定中の二重要求は拒否されます。転送が切れたら測定を再発行せず、サーバー側の保存フォルダー名を `wi.get_measurement_results(save_dir, run="20261214_123045_123456")` のように指定します。省略時は最新回です。保存先の同名ファイルが異なる場合は上書きしません。

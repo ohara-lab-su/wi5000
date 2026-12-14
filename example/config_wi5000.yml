@@ -1,0 +1,30 @@
+# gRPC サーバーの待受先とクライアントから見た接続先
+SERVER_HOST: "127.0.0.1"
+SERVER_IP: "127.0.0.1"
+SERVER_PORT: 50051
+TIMEOUT: null  # RPC の期限（秒）。null は期限なし
+
+# 装置 PC から WI 本体への接続
+WI_IP: "192.168.10.20"
+WI_PORT: 8500
+WI_TIMEOUT: 5.0
+WI_DELIMITER: "CR"
+FTP_PORT: 21
+# 本体 FTP の登録アカウント。gRPC には認証情報を渡さない。
+FTP_USER: "anonymous"
+FTP_PASSWORD: ""
+FTP_ENCODING: "cp932"
+
+# WI から装置 PC への FTP 画像転送。空パスワードは隔離 LAN 専用
+RECEIVER_IP: "192.168.10.30"
+RECEIVER_PORT: 2121
+RECEIVER_USER: "wi"
+RECEIVER_PASSWORD: ""
+FORMAT_FILE: "local/format.json"
+
+LOGGER_LEVEL: "info"
+# 既存のログディレクトリを指定。相対パスはこの YAML 基準。
+# null、未指定、ディレクトリがない場合は起動時のカレントに server.log を作成。
+SERVER_LOG_DIR: null
+SERVER_LOGGER_NAME: "wi5000_server"
+CLIENT_LOGGER_NAME: "wi5000_client"

@@ -1,8 +1,8 @@
-# wi5000 user guide v0.0.0
+# wi5000 user guide v0.1.0
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://kengo-nakada.github.io/wi5000/en/) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://kengo-nakada.github.io/wi5000/ja/)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/)
 
-[![GitHub](https://img.shields.io/badge/GitHub-kengo--nakada%2Fwi5000-181717?logo=github)](https://github.com/kengo-nakada/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://kengo-nakada.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
 
 Use Python to run a single KEYENCE WI-5000 inspection and save its decision, measurements and matching images together.
 
@@ -15,6 +15,19 @@ Use Python to run a single KEYENCE WI-5000 inspection and save its decision, mea
 
 **Check the trigger settings on the controller before first use.** The current version has been tested with simulated communications. Verify the signal layout, file format and inspection settings on your instrument.
 
+## Using v0.1.0
+
+Direct connection examples live in `example/local/` and synchronous gRPC examples in `example/`. For remote control, start `python3 example/server.py` on the instrument PC. Configure endpoints in `example/config_wi5000.yml` and image names and record columns in `example/local/format.json`.
+
+| Task | Call | Triggers |
+|---|---|---|
+| Run and save a new inspection | `wi.meas(save_dir)` | One |
+| Read the latest image arrays | `wi.get_last_measurement()` | None |
+| Retrieve the latest saved record | `wi.get_measurement_results(save_dir)` | None |
+| Check saved image paths | `wi.get_images(result=result)` | None |
+
+See [reading results](measurement.md) and [synchronous client setup](setup.md) for examples.
+
 ```{toctree}
 :maxdepth: 2
 
@@ -24,4 +37,4 @@ format
 api
 ```
 
-[Examples](https://github.com/kengo-nakada/wi5000/tree/main/example) · [Changelog](https://github.com/kengo-nakada/wi5000/blob/main/CHANGELOG.md)
+[Examples](https://github.com/ohara-lab-su/wi5000/tree/main/example) · [Changelog](https://github.com/ohara-lab-su/wi5000/blob/main/CHANGELOG.md)

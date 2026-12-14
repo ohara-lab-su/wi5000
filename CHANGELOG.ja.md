@@ -2,7 +2,22 @@
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](CHANGELOG.md) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](CHANGELOG.ja.md)
 
-[![GitHub](https://img.shields.io/badge/GitHub-kengo--nakada%2Fwi5000-181717?logo=github)](https://github.com/kengo-nakada/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://kengo-nakada.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
+
+## v0.1.0
+
+### 追加
+
+- 同期 `DeviceProxy` で `WI5000Ctrl` の公開操作を利用できます。測定記録と画像を分割転送し、装置 PC と利用 PC に同じ日時名で保存します。転送をやり直す場合は `get_measurement_results(save_dir, run=日時名)` で保存回を指定できます。
+- `get_last_measurement()` は直前の測定番号、合否、測定値、画像の NumPy 配列をメモリから返します。サーバーが保持している間は別のクライアントからも再表示できます。
+- `format.json` の `image_names` で取得する画像種別と撮像回を指定できます。`result["image_paths"]` は画像名と保存先の対応です。
+- `Config` による YAML 設定、同期クライアントと Factory の型スタブ、追加依存関係 `config`、`images`、`grpc` を追加しました。サーバーの操作ログは画面と日別の `server.log` に出力します。
+
+### v0.0.0 からの移行
+
+- 直接接続のスクリプトと `format.json` を `example/local/` に移動しました。`example/` 直下の同名スクリプトは gRPC 用です。従来の IP 指定も使えます。`config=` を渡す場合は設定一式が直接引数より優先されます。
+- `get_images()` の戻り値は設定順のパスのタプルです。2枚固定で展開するコードは `image_names` を確認してください。省略時は従来の HEIGHT、CONTRAST の順です。旧版の保存記録も読み込めます。
+- `plot.py` による保存画像の表示を、測定直後の描画と `example/plot_measurement.py` によるサーバーの直前画像の再表示に変更しました。再起動後は保存記録と BMP を使用してください。
 
 ## v0.0.0
 

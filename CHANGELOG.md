@@ -2,7 +2,22 @@
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](CHANGELOG.md) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](CHANGELOG.ja.md)
 
-[![GitHub](https://img.shields.io/badge/GitHub-kengo--nakada%2Fwi5000-181717?logo=github)](https://github.com/kengo-nakada/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://kengo-nakada.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
+
+## v0.1.0
+
+### Added
+
+- The synchronous `DeviceProxy` exposes the public operations of `WI5000Ctrl`. Measurement records and images stream to a matching timestamped directory on the client. Retry a transfer with `get_measurement_results(save_dir, run=directory_name)`.
+- `get_last_measurement()` returns the latest measurement number, decision, measured values and NumPy image arrays from memory. Other clients can retrieve the same snapshot while the server retains it.
+- Select image types and capture indices with `image_names` in `format.json`. The `result["image_paths"]` mapping associates each image name with its saved path.
+- Added YAML settings through `Config`, type stubs for the synchronous client and factory, and the `config`, `images` and `grpc` extras. The server logs to the console and a daily rotating `server.log`.
+
+### Migrating from v0.0.0
+
+- Direct connection scripts and `format.json` moved to `example/local/`. The same script names under `example/` now use gRPC. Direct IP arguments remain available. Passing `config=` gives the entire configuration precedence over direct arguments.
+- `get_images()` returns a tuple of paths in configured order. Check `image_names` before unpacking exactly two paths. Omitting it retains the HEIGHT, CONTRAST order. Existing saved records remain readable.
+- The measurement examples now plot immediately. The old offline `plot.py` has been replaced by `example/plot_measurement.py`, which displays the last images from a running server. After a restart, use the saved record and BMP files.
 
 ## v0.0.0
 

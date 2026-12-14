@@ -1,10 +1,24 @@
 # WI5000Ctrl API 一覧
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://kengo-nakada.github.io/wi5000/en/api.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://kengo-nakada.github.io/wi5000/ja/api.html)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/api.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/api.html)
 
-[![GitHub](https://img.shields.io/badge/GitHub-kengo--nakada%2Fwi5000-181717?logo=github)](https://github.com/kengo-nakada/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://kengo-nakada.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
 
 `from wi5000 import WI5000Ctrl` で読み込みます。`wi_ip` は本体、`receiver_ip` は制御通信の送信元兼 FTP 受信側です。制御ポート `port=8500`、本体 FTP の `ftp_port=21`、自動受信の `receiver_port=2121` を区別してください。接続時の `timeout` は既定5秒です。個別の無手順操作は `connect()` 後に呼び、`finally` で `close()` します。
+
+## ローカルと同期 DeviceProxy の違い
+
+`WI5000Ctrl` の公開メソッドは両方で同じ名前を使います。サーバーが保持する機器接続、測定の既定値、直前画像はクライアント間で共有されます。
+
+| 操作 | 直接接続 | 同期 gRPC |
+|---|---|---|
+| `meas(save_dir)` | 指定先に保存 | 装置 PC に保存後、同じ回を利用 PC の指定先へ転送 |
+| `get_last_measurement()` | 同じインスタンスのメモリ | サーバーの最新の画像行列と測定情報を分割転送 |
+| `get_measurement_results(save_dir)` | 保存先の最新回を読込 | サーバーから最新回を取得。`run=` で日時フォルダー名を指定可能 |
+| `close()` | 機器接続を終了 | 装置 PC の共有機器接続を終了 |
+| `close_channel()` | 対象外 | 利用 PC のチャネルのみ終了 |
+
+ローカルの例外型は通信境界を越えると変わることがあります。サーバーの `server.log` で失敗箇所と TG の受付有無を確認してください。
 
 ## 接続とモード
 
@@ -46,7 +60,8 @@
 | API | 動作 |
 |---|---|
 | `get_measurement_results(save_dir)` | 最新の保存結果を返す。最新回が未保存なら FileNotFoundError |
-| `get_images(result=result)` | 保存済みの高さ画像とコントラスト画像のパスを順に返す。result 省略時は起動済み受信サーバーで待つ |
+| `get_last_measurement()` | 直前の measurement_number、result、measurements、images（画像名から NumPy 配列への辞書）をメモリから取得 |
+| `get_images(result=result)` | 保存画像のパスを設定順に返す。result 省略時は起動済み FTP で image_names の画像を待つ |
 | `read_result()` / `read_result_text()` | 無手順の1行を消費し、bytes または文字列で返す |
 | `get_buffered_measurement_lines()` / `get_measurement_record()` | 受信済みの完全な行を取得／先頭が10桁の測定番号の行を1件取得 |
 | `start_ftp_server(save_dir, user, password, *, port=21)` | 手動受信用。既存フォルダーと receiver_ip が必要。meas の自動受信とは併用不可 |
@@ -71,7 +86,7 @@ result = wi.meas(
 
 `program`、`condition`、`delay_ms`、`limits` は [測定条件](measurement.md) を参照してください。`timeout=60.0` は TG 受付後の秒数です。`cip` に接続済みの CIPDriver を渡すと前後の信号を確認します。`remote_dir` は本体の画像フォルダーから新しい画像を取得する場合に使い、FTP 結果ファイル受信とは併用できません。
 
-本体の ER 応答では `WI5000Error.command` と `code` を確認します。受信期限切れは `TimeoutError`、書式や判定の不整合は `ValueError` になります。測定が受理されたか分からない状態で TG を再送しないでください。測定・状態照会・結果取得の各サンプルは起動時に XLogger を1個作り、同名の .log に操作順と失敗理由を残します。既定は INFO です。状態照会の内部処理や命令名を追うには XLogger の log_level を "debug" にします。plot.py 単独実行時は画面だけに出力します。
+本体の ER 応答では `WI5000Error.command` と `code` を確認します。受信期限切れは `TimeoutError`、書式や判定の不整合は `ValueError` になります。測定が受理されたか分からない状態で TG を再送しないでください。測定・状態照会・結果取得のローカルと gRPC の各サンプルは起動時に XLogger を1個作り、同名の .log に操作順と失敗理由を残します。既定は INFO です。状態照会の内部処理や命令名を追うには XLogger の log_level を "debug" にします。plot_measurement.py 単独実行時は画面だけに出力します。
 
 ## 処理を担当するクラス
 
@@ -79,3 +94,15 @@ result = wi.meas(
 - `WI5000Driver` は無手順コマンドと測定行を読み分けます。状態信号は別の EtherNet/IP 接続で読みます。状態照会の `cip` を省略すると、その照会のために接続・切断します。渡した接続は呼出側で閉じます。
 - `WI5000FTPServer` は WI から送られてくるファイルを受信し、`WI5000FTPClient` は本体が公開するファイルを取得します。両者が受け持つ通信の向きは逆です。
 - `WI5000Format` が [出力列](format.md) を型付きの辞書に変換します。ロガーを初期化時に渡すと、各クラスの呼び出しを同じログで追跡できます。
+
+## gRPC のコード補完
+
+同期 `DeviceProxy` で `WI5000Ctrl` の全公開メソッドを使えます。`wi.close()` は装置 PC の共有機器接続を閉じます。利用 PC だけを終了するときは `wi.close_channel()` を使います。
+
+`py.typed` はインストールしたパッケージの型情報を型検査ツールに知らせる空のファイルです。同期クライアントの引数と戻り値は `client.pyi`、Factory の戻り値は `__init__.pyi` に記載しています。
+
+`from wi5000.server_grpc import DeviceProxy` で読み込むと、`DeviceProxy("WI5000Ctrl", ...)` と別名 `"wi5000"` の同期戻り値は `WI5000GrpcClient` です。型スタブは同梱済みです。開発時に公開メソッドや登録名を変更した場合は、grpc-frame の入った環境でリポジトリ直下から再生成します。
+
+```bash
+PYTHONPATH=src python3 -m wi5000.server_grpc.make_pyi
+```

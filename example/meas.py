@@ -1,16 +1,15 @@
-"""現行条件で1回測定し、自動転送される画像と測定テキストを保存する。"""
+"""現行条件で1回測定し、自動転送される画像と測定テキストを保存して表示する。"""
 
 from pathlib import Path
 
 from x_logger import XLogger
 
-from wi5000 import WI5000Ctrl
+from plot_measurement import plot_measurement
+from wi5000.config import Config
+from wi5000.server_grpc import DeviceProxy, WI5000GrpcClient
 
-# 測定直後に表示する場合は末尾の show_images と一緒に有効にする。
-# from plot import show_images
 
-
-def check_settings(wi: WI5000Ctrl, logger: XLogger) -> None:
+def check_settings(wi: WI5000GrpcClient, logger: XLogger) -> None:
     """測定せず、接続、本体時刻、モード、運転時の測定条件を確認する。"""
     wi.connect()
     try:
@@ -26,36 +25,32 @@ def check_settings(wi: WI5000Ctrl, logger: XLogger) -> None:
 
 
 if __name__ == "__main__":
+    config = Config(Path(__file__).with_name("config_wi5000.yml"))
     logger = XLogger(
-        log_level="info",
-        logger_name="wi5000_meas",
+        log_level=config.LOGGER_LEVEL,
+        logger_name=config.CLIENT_LOGGER_NAME,
         log_mode="file",
         log_name=Path(__file__).with_suffix(".log"),
     )
-    wi = WI5000Ctrl(
-        logger=logger,
-        wi_ip="192.168.10.20",
-        receiver_ip="192.168.10.30",
-        receiver_user="wi",
-        receiver_password="",
-        receiver_port=2121,
-        format_file=Path(__file__).with_name("format.json"),
-    )
-    # 測定前に現在の設定を確認する場合に使用する。
-    # check_settings(wi, logger)
-    # 両経路を有効にした場合、採用元だけを変更できる。
-    # wi.set_result_source("ftp")
-    save_dir = Path(__file__).parent / "results"
-    # 事前設定の例。登録済みの検査設定・ツール番号・単位を確認してから使う。
-    # wi.set_meas_defaults(program=(1, 2), condition=1, delay_ms=10)
-    # 判定公差の例（ツール1、平均高さH、下限、上限）。本体の設定を書き換える。
-    # result = wi.meas(save_dir, limits=[(1, 8087, -0.01, 0.01)])
-    # meas はいずれか1行だけ実行する。明示した項目は事前設定より優先する。
-    # result = wi.meas(save_dir, condition=1, delay_ms=10)
-    result = wi.meas(save_dir)
+    wi = DeviceProxy("WI5000Ctrl", config=config, logger=logger)
+    try:
+        # 測定前に設定を確認する例。終了時に装置 PC の共有接続を閉じる。
+        # check_settings(wi, logger)
+        # 両経路を有効にした場合、採用元だけを変更できる。
+        # wi.set_result_source("ftp")
+        save_dir = Path(__file__).parent / "results"
+        # 事前設定の例。登録済みの検査設定・ツール番号・単位を確認してから使う。
+        # wi.set_meas_defaults(program=(1, 2), condition=1, delay_ms=10)
+        # 判定公差の例（ツール1、平均高さH、下限、上限）。本体の設定を書き換える。
+        # result = wi.meas(save_dir, limits=[(1, 8087, -0.01, 0.01)])
+        # meas はいずれか1行だけ実行する。明示した項目は事前設定より優先する。
+        # result = wi.meas(save_dir, condition=1, delay_ms=10)
+        result = wi.meas(save_dir)
+        last = wi.get_last_measurement()
+    finally:
+        wi.close_channel()
 
     logger.info(f"Inspection passed = {result['result']}")
-    images = wi.get_images(result=result)
-    logger.info(f"Images = {images}")
-    # preview = show_images(images, result=result)
-    # logger.info(f"Preview = {preview}")
+    logger.info(f"Measurements = {result['measurements']}")
+    logger.info(f"Images = {result['image_paths']}")
+    plot_measurement(last)
