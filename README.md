@@ -1,4 +1,4 @@
-# wi5000 v0.1.0
+# wi5000 v0.1.1
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](README.md) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](README.ja.md)
 
@@ -6,26 +6,34 @@
 
 Control a KEYENCE WI-5000 from Python locally or over gRPC. `meas()` sends one trigger and saves the decision, measurements and images for that inspection. **`result["result"]` is `True` for a pass and `False` for a fail.** Communication failures and conflicting decisions raise exceptions.
 
-## Changes in v0.1.0
-
-**Direct connection examples moved to [example/local/](example/local/).** Scripts directly under [example/](example/) use synchronous gRPC. Both interfaces expose the same device operations, including `get_last_measurement()` for image arrays. See [Migrating from v0.0.0](CHANGELOG.md).
-
 ## Installation
 
-Requires Python 3.9 or later. For the examples, run the following from the repository root on each computer.
+Requires Python 3.9 or later.
 
 ```bash
-python3 -m pip install '.[examples]'
+pip install wi5000
 ```
 
-| Feature | Install target |
-|---|---|
-| Basic control, FTP and saved records | `.` |
-| YAML configuration | `.[config]` |
-| Image arrays | `.[images]` |
-| EtherNet/IP status queries | `.[status]` |
-| gRPC server and synchronous client, images, YAML and XLogger | `.[grpc]` |
-| All of the above and Matplotlib for display | `.[examples]` |
+See [setup](docs/en/setup.md) for optional packages for gRPC and image display.
+
+## Check the connection
+
+Read the controller mode from a Python session without triggering a capture. Set `wi_ip` to the controller address and `receiver_ip` to the instrument PC address.
+
+```pycon
+>>> from wi5000 import WI5000Ctrl
+>>> wi = WI5000Ctrl(wi_ip="192.168.10.20", receiver_ip="192.168.10.30")
+>>> wi.connect()
+>>> try:
+...     mode = wi.get_mode()
+... finally:
+...     wi.close()
+...
+>>> mode
+'RUN_MODE'
+```
+
+In setup mode the controller returns `'SETUP_MODE'`.
 
 ## Before measuring
 
@@ -35,7 +43,7 @@ python3 -m pip install '.[examples]'
 
 ## Run the examples
 
-Run from the repository root. **Both `meas.py` scripts trigger an inspection. Choose only one for each inspection.**
+Follow the [setup guide](docs/en/setup.md) and run the examples from the repository root. **Both `meas.py` scripts trigger an inspection. Choose only one for each inspection.**
 
 | Task | Local | gRPC |
 |---|---|---|
@@ -51,16 +59,14 @@ The server logs to the console and `server.log`, rotating daily with 30 backups.
 
 ## Inspect the last run from Python
 
-After an inspection completes on the running server, retrieve the decision and image dimensions without triggering again. See the [local measurement example](docs/en/measurement.md) for direct control.
+After an inspection completes on a server running on this computer, retrieve the decision and image dimensions without triggering again. See the [local measurement example](docs/en/measurement.md) for direct control.
 
 ```python
 from x_logger import XLogger
-from wi5000.config import Config
 from wi5000.server_grpc import DeviceProxy
 
-config = Config("example/config_wi5000.yml")
-logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
-wi = DeviceProxy("WI5000Ctrl", config=config, logger=logger)
+logger = XLogger(log_level="info", logger_name="wi5000_client")
+wi = DeviceProxy("WI5000Ctrl", server_ip="127.0.0.1", server_port=50051, logger=logger)
 try:
     last = wi.get_last_measurement()
 finally:

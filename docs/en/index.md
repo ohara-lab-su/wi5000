@@ -1,4 +1,4 @@
-# wi5000 user guide v0.1.0
+# wi5000 user guide v0.1.1
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/)
 
@@ -15,7 +15,7 @@ Use Python to run a single KEYENCE WI-5000 inspection and save its decision, mea
 
 **Check the trigger settings on the controller before first use.** The current version has been tested with simulated communications. Verify the signal layout, file format and inspection settings on your instrument.
 
-## Using v0.1.0
+## Using v0.1.1
 
 Direct connection examples live in `example/local/` and synchronous gRPC examples in `example/`. For remote control, start `python3 example/server.py` on the instrument PC. Configure endpoints in `example/config_wi5000.yml` and image names and record columns in `example/local/format.json`.
 

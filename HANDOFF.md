@@ -4,7 +4,9 @@
 
 ## 現在の到達点
 
-v0.1.0 の準備。比較元はローカルタグ v0.0.0（3d384e7102367f162ee65ce3ef7f64f0a5424bd5）。日英の変更履歴に移行手順を記載した。ローカル例は example/local/、同期 gRPC 例は example/ 直下。旧版の height_path、contrast_path を含む模擬記録を原本の変更なしで image_paths に復元し、画像行列のコピーを変更しても保持結果が変わらないことを確認。公開41操作を日英 API 一覧・同期スタブと照合した。
+v0.1.1 の準備。比較元はローカルタグ v0.1.0（c51b96ffa3cabdbea782584f4822cf4b5936ca3f）。日英 README の導入手順は `pip install wi5000` に統一し、追加パッケージは用途別に Pages の setup.md に記載。撮像を伴わないモード確認の例を追加。v0.1.0 以前の変更履歴はタグとバイト単位で一致。機器 API と依存関係に変更なし。
+
+ローカル例は example/local/、同期 gRPC 例は example/ 直下。旧版の height_path、contrast_path を含む模擬記録を原本の変更なしで image_paths に復元し、画像行列のコピーを変更しても保持結果が変わらないことを確認。公開41操作を日英 API 一覧・同期スタブと照合した。
 
 3本のサンプルの呼び出しをモックで確認。meas() はローカルの模擬通信で検証。設定モードからの R0 と TG 各1回を模擬通信5件で確認。is_busy() は模擬信号16通りで確認。Python 3.12.11 の is_busy.py は pycomm3 未導入で接続前に停止。現行版の実機動作は未確認。数値出力項目の選定は保留中。
 
@@ -115,7 +117,7 @@ WI5000Driver は TCP のコマンド応答と可変長の測定行を終端で�
 
 ## 日英ドキュメント
 
-[README 日本語](README.ja.md)・[英語](README.md)、[変更履歴 日本語](CHANGELOG.ja.md)・[英語](CHANGELOG.md) を用意。対象版は v0.1.0。配布設定はルートの pyproject.toml（wi5000 0.1.0、Python 3.9 以上）。基本機能の外部依存なし。config は PyYAML、status は pycomm3、images は NumPy・Pillow、grpc は NumPy・Pillow・PyYAML・grpc-frame・xlogger-py、examples はさらに pycomm3・matplotlib を含む。[日本語ガイド](docs/ja/index.md) と [英語ガイド](docs/en/index.md) には接続、測定条件と合否、受信書式、WI5000Ctrl の公開操作41件を収録した。
+[README 日本語](README.ja.md)・[英語](README.md)、[変更履歴 日本語](CHANGELOG.ja.md)・[英語](CHANGELOG.md) を用意。対象版は v0.1.1。配布設定はルートの pyproject.toml（wi5000 0.1.1、Python 3.9 以上）。基本機能の外部依存なし。config は PyYAML、status は pycomm3、images は NumPy・Pillow、grpc は NumPy・Pillow・PyYAML・grpc-frame・xlogger-py、examples はさらに pycomm3・matplotlib を含む。[日本語ガイド](docs/ja/index.md) と [英語ガイド](docs/en/index.md) には接続、測定条件と合否、受信書式、WI5000Ctrl の公開操作41件を収録した。
 
 el-dev01.local の Python 3.12.11、Sphinx 9.1.0、MyST-Parser 5.0.0、sphinx-rtd-theme 3.1.0 でリポジトリ直下から `bash docs/build.sh` を実行する。出力は `docs/_build/html/`。ルートは英語、en と ja を個別生成する。3ビルドとも警告なし。ローカルの言語切替、内部リンク、メソッド一覧、例の構文と列変換を検証した。公開先の想定はローカル origin に基づく `https://ohara-lab-su.github.io/wi5000/`。公開設定・デプロイ・外部リンクの到達性は未確認。
 

@@ -73,9 +73,9 @@ for name, image in last["images"].items():
 
 ## Reopen a saved inspection
 
-`PYTHONPATH=src python3 example/local/get_measurement_results.py` reads the latest `example/local/results/<timestamp>/measurement.json` and checks all BMP paths. The viewer does not convert pixel values to physical heights.
+`python3 example/local/get_measurement_results.py` reads the latest `example/local/results/<timestamp>/measurement.json` and checks all BMP paths. The viewer does not convert pixel values to physical heights.
 
-Both `meas.py` scripts call their local `plot_measurement()` function after measurement. They use `wi.get_last_measurement()` to obtain the last inspection number, decision, measurements and `images`, a dictionary of NumPy arrays keyed by type and capture index. BMPs are decoded at measurement time. No result is available before a measurement, during acquisition, after a failed transfer from the instrument or after restart. Image retrieval uses NumPy and Pillow (`.[images]`). Plotting uses Matplotlib.
+Both `meas.py` scripts call their local `plot_measurement()` function after measurement. They use `wi.get_last_measurement()` to obtain the last inspection number, decision, measurements and `images`, a dictionary of NumPy arrays keyed by type and capture index. BMPs are decoded at measurement time. No result is available before a measurement, during acquisition, after a failed transfer from the instrument or after restart. Image retrieval uses NumPy and Pillow. Plotting uses Matplotlib.
 
 If the latest run has no JSON file, the reader does not substitute an older result. Check `run.log` and `example/local/meas.log` for TG acceptance, transfers and exceptions. An uncertain response does not cause an automatic retry. Calling `meas()` again starts a new inspection.
 

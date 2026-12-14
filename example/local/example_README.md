@@ -1,13 +1,13 @@
 # WI-5000 単発測定
 
-v0.1.0 の直接接続例。プロジェクト直下で `python3 -m pip install '.[examples]'` を実行し、[接続設定](../../docs/ja/setup.md) を確認してから使う。実機を撮像させるのは開始スクリプトだけ。
+v0.1.1 の直接接続例。[実行環境と接続設定](../../docs/ja/setup.md) を確認し、プロジェクト直下から実行する。実機を撮像させるのは開始スクリプトだけ。
 状態確認は必要なときに別の端末から実行できる。引数や対話入力は不要。
 
 | 操作 | コマンド |
 |---|---|
-| 1回測定を開始し自動出力を保存 | `PYTHONPATH=src python3 example/local/meas.py` |
-| 撮像中または処理中かを1回照会 | `PYTHONPATH=src python3 example/local/is_busy.py` |
-| 直近の測定結果と画像パスを確認 | `PYTHONPATH=src python3 example/local/get_measurement_results.py` |
+| 1回測定を開始し自動出力を保存 | `python3 example/local/meas.py` |
+| 撮像中または処理中かを1回照会 | `python3 example/local/is_busy.py` |
+| 直近の測定結果と画像パスを確認 | `python3 example/local/get_measurement_results.py` |
 
 ## 操作ログ
 
@@ -188,7 +188,7 @@ EXPOSURE_BUSY は撮像中、BUSY は測定またはコマンド処理中。RUN 
 Mac 上の results/実行日時/ に run.log、設定した全 BMP、measurement.json を保存する。
 `wi.get_measurement_results(save_dir)` は最新の測定辞書を返す。`wi.get_images(result=result)` はその回の全画像のパスを返す。実機との通信は行わない。
 
-ローカルと gRPC の両方の `meas.py` は、測定直後に同じフォルダーの `plot_measurement.py` の関数で描画します。 `wi.get_last_measurement()` で直前の測定番号、合否、測定値と `images` を取得します。`images` は画像種別・撮像回をキーとする NumPy 配列の辞書です。測定時に BMP を読み込み、表示時はメモリの行列を使います。未測定、測定中、受信失敗後、再起動後は取得できません。画像取得には NumPy と Pillow（`.[images]`）、描画には Matplotlib が必要です。
+ローカルと gRPC の両方の `meas.py` は、測定直後に同じフォルダーの `plot_measurement.py` の関数で描画します。 `wi.get_last_measurement()` で直前の測定番号、合否、測定値と `images` を取得します。`images` は画像種別・撮像回をキーとする NumPy 配列の辞書です。測定時に BMP を読み込み、表示時はメモリの行列を使います。未測定、測定中、受信失敗後、再起動後は取得できません。画像取得には NumPy と Pillow、描画には Matplotlib が必要です。
 
 画像の画素値を物理単位の高さとしては扱わない。最新回が未保存なら以前の回を代用しない。
 

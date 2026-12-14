@@ -4,6 +4,14 @@
 
 [![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
 
+## v0.1.1
+
+### ドキュメント
+
+- README のインストール手順を `pip install wi5000` に統一しました。gRPC、直接接続のサンプル、状態照会、画像表示に必要な追加パッケージは、セットアップガイドに実行する PC 別にまとめました。
+- README に、撮像せずに `get_mode()` で接続を確認する例を追加しました。直前の測定結果を取得する例では、同じ PC 上のサーバーの IP アドレスとポートを `DeviceProxy` に直接指定するようにしました。
+- 測定ガイドと直接接続のサンプル説明書では、インストール済みのパッケージを使い、`PYTHONPATH` を指定せずに実行する手順に変更しました。
+
 ## v0.1.0
 
 ### 追加

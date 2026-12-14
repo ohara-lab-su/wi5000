@@ -6,13 +6,29 @@
 
 ## 実行環境
 
-v0.1.0 は Python 3.9 以上を対象としています。リポジトリ直下で `python3 -m pip install '.[examples]'` を実行すると、サンプル用の XLogger と grpc-frame、状態照会用の pycomm3、表示用の Matplotlib をまとめて導入できます。基本制御だけなら `python3 -m pip install .`、状態照会も使う場合は `python3 -m pip install '.[status]'` を使います。
+Python 3.9 以上が必要です。
 
-リポジトリ直下で `export PYTHONPATH=src` を実行します。`python3` が使用する環境で `from x_logger import XLogger` を読み込めることを確認してください。サンプルの確認環境は Python 3.12.11、xlogger-py 0.3.0 です。状態照会には pycomm3、表示には Matplotlib が必要です。
+```bash
+pip install wi5000
+```
+
+基本制御と FTP は上のコマンドで利用できます。gRPC を使う場合は装置 PC と利用 PC の両方に次のパッケージを追加します。
+
+```bash
+pip install grpc-frame numpy Pillow PyYAML xlogger-py
+```
+
+grpc-frame は 0.5.11 以上が必要です。サンプルを実行する場合は、使う機能に応じて以下もインストールしてください。
+
+| 機能 | 実行する PC | コマンド |
+|---|---|---|
+| 直接接続のサンプル | 装置 PC | `pip install PyYAML xlogger-py` |
+| 状態照会 | 装置 PC | `pip install pycomm3` |
+| 画像表示 | 描画する PC | `pip install numpy Pillow matplotlib` |
 
 ## 接続設定
 
-ローカル測定、状態照会、gRPC サーバー、クライアントは起動時に `example/config_wi5000.yml` を読みます。初期化時に `config` を渡すと、IP・ポートを含む設定一式に Config の値が使われます。YAML で省略した項目も Config の既定値になります。直接引数を使う場合は `config` を省略してください。接続先を変更したら該当プロセスを再起動してください。YAML のみを追加するには `python3 -m pip install '.[config]'` を使います。`.[examples]` と `.[grpc]` にも PyYAML が含まれます。
+ローカル測定、状態照会、gRPC サーバー、クライアントは起動時に `example/config_wi5000.yml` を読みます。初期化時に `config` を渡すと、IP・ポートを含む設定一式に Config の値が使われます。YAML で省略した項目も Config の既定値になります。直接引数を使う場合は `config` を省略してください。接続先を変更したら該当プロセスを再起動してください。
 
 - `SERVER_HOST` は gRPC 待受先、`SERVER_IP` は利用 PC から見た接続先です。`SERVER_PORT` は共通です。`TIMEOUT` は RPC の期限（秒）で、null は無期限です。
 - `WI_IP`、`WI_PORT`、`WI_TIMEOUT` は本体の無手順通信に使います。`WI_DELIMITER` は行終端（CR または CRLF）、`FTP_ENCODING` は FTP の文字コードです。`FTP_PORT` は本体からファイルを取得するときの本体側ポートです。
@@ -78,7 +94,7 @@ finally:
 
 ## gRPC で測定して利用 PC で画像を見る
 
-両方の PC でリポジトリ直下から `python3 -m pip install '.[examples]'` を実行します。WI 本体の外部トリガーと出力設定を確認してから、装置側でサーバーを起動します。以下のうち撮像するのは `meas.py` だけです。ローカル例との重複実行に注意してください。
+両方の PC でサンプルの実行環境を準備します。WI 本体の外部トリガーと出力設定を確認してから、装置側でサーバーを起動します。以下のうち撮像するのは `meas.py` だけです。ローカル例との重複実行に注意してください。
 
 | 場所と操作 | コマンド |
 |---|---|

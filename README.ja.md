@@ -1,4 +1,4 @@
-# wi5000 v0.1.0
+# wi5000 v0.1.1
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](README.md) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](README.ja.md)
 
@@ -6,26 +6,34 @@
 
 KEYENCE WI-5000 を Python から直接、または gRPC 経由で制御します。`meas()` はトリガーを1回送り、同じ検査の合否・測定値・画像を保存します。**合格は `result["result"] == True`、不合格は `False`** です。通信失敗や判定の矛盾は例外になります。
 
-## v0.1.0 で変わったこと
-
-**直接接続の例は [example/local/](example/local/) に移動しました。** [example/](example/) 直下は同期 gRPC 用です。どちらも同じ機器操作を使い、測定後は `get_last_measurement()` で画像行列を取得できます。[v0.0.0 からの移行手順](CHANGELOG.ja.md) を参照してください。
-
 ## インストール
 
-Python 3.9 以上が対象です。サンプルを使う場合はリポジトリ直下で次を実行します。gRPC では両 PC に導入します。
+Python 3.9 以上が必要です。
 
 ```bash
-python3 -m pip install '.[examples]'
+pip install wi5000
 ```
 
-| 必要な機能 | インストール対象 |
-|---|---|
-| 基本制御、FTP、保存記録の読込 | `.` |
-| YAML 設定 | `.[config]` |
-| 画像行列の取得 | `.[images]` |
-| EtherNet/IP による状態照会 | `.[status]` |
-| gRPC サーバー・同期クライアント、画像、YAML、XLogger | `.[grpc]` |
-| 上記すべてと Matplotlib による表示 | `.[examples]` |
+gRPC や画像表示に必要な追加パッケージは[セットアップ](docs/ja/setup.md)を参照してください。
+
+## 接続確認
+
+Python の対話環境から、撮像せずに本体のモードを確認できます。`wi_ip` は本体、`receiver_ip` は装置 PC の IP アドレスです。
+
+```pycon
+>>> from wi5000 import WI5000Ctrl
+>>> wi = WI5000Ctrl(wi_ip="192.168.10.20", receiver_ip="192.168.10.30")
+>>> wi.connect()
+>>> try:
+...     mode = wi.get_mode()
+... finally:
+...     wi.close()
+...
+>>> mode
+'RUN_MODE'
+```
+
+設定モードの場合は `'SETUP_MODE'` が返ります。
 
 ## 測定前の設定
 
@@ -35,7 +43,7 @@ python3 -m pip install '.[examples]'
 
 ## 実行
 
-リポジトリ直下で実行します。**撮像するのは各列の `meas.py` です。同じ検査では片方だけを実行してください。**
+サンプルは[実行環境](docs/ja/setup.md)を準備し、リポジトリ直下で実行します。**撮像するのは各列の `meas.py` です。同じ検査では片方だけを実行してください。**
 
 | 操作 | 直接接続 | gRPC |
 |---|---|---|
@@ -51,16 +59,14 @@ gRPC の既定値は同一 PC 用の `127.0.0.1:50051` です。別 PC では `S
 
 ## Python から直前の検査を確認する
 
-起動中のサーバーで測定が完了していれば、次の例で合否と画像サイズを取得できます。新しいトリガーは送りません。直接接続での測定は [測定例](docs/ja/measurement.md) を参照してください。
+同じ PC で起動中のサーバーで測定が完了していれば、次の例で合否と画像サイズを取得できます。新しいトリガーは送りません。直接接続での測定は [測定例](docs/ja/measurement.md) を参照してください。
 
 ```python
 from x_logger import XLogger
-from wi5000.config import Config
 from wi5000.server_grpc import DeviceProxy
 
-config = Config("example/config_wi5000.yml")
-logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
-wi = DeviceProxy("WI5000Ctrl", config=config, logger=logger)
+logger = XLogger(log_level="info", logger_name="wi5000_client")
+wi = DeviceProxy("WI5000Ctrl", server_ip="127.0.0.1", server_port=50051, logger=logger)
 try:
     last = wi.get_last_measurement()
 finally:

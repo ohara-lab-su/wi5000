@@ -1,4 +1,4 @@
-# wi5000 利用ガイド v0.1.0
+# wi5000 利用ガイド v0.1.1
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/)
 
@@ -15,7 +15,7 @@ KEYENCE WI-5000 で1回の検査を行い、合否・測定情報・画像を対
 
 **初めて使う場合は、まず本体のトリガー設定を確認してください。** 現行版は模擬通信で検証しています。実機の信号割付・結果ファイル形式・検査条件は接続先で確認が必要です。
 
-## v0.1.0 の使い方
+## v0.1.1 の使い方
 
 直接接続の例は `example/local/`、同期 gRPC の例は `example/` にあります。別 PC から操作する場合は装置 PC で `python3 example/server.py` を起動してください。接続先は `example/config_wi5000.yml`、画像名と結果の列順は `example/local/format.json` で指定します。
 

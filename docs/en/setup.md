@@ -6,13 +6,29 @@
 
 ## Environment
 
-v0.1.0 requires Python 3.9 or later. Run `python3 -m pip install '.[examples]'` from the repository root to install grpc-frame, XLogger, pycomm3 for status queries and Matplotlib for the viewer. Use `python3 -m pip install .` for basic control or `python3 -m pip install '.[status]'` to include status queries.
+Requires Python 3.9 or later.
 
-Run `export PYTHONPATH=src` from the repository root. Check that your `python3` environment can import `from x_logger import XLogger`. Local example tests used Python 3.12.11 and xlogger-py 0.3.0. Status queries use pycomm3. The viewer uses Matplotlib.
+```bash
+pip install wi5000
+```
+
+This installs basic control and FTP support. For gRPC, install the following packages on both the instrument PC and the client.
+
+```bash
+pip install grpc-frame numpy Pillow PyYAML xlogger-py
+```
+
+Use grpc-frame 0.5.11 or later. Install the following packages as needed for the examples.
+
+| Feature | Computer | Command |
+|---|---|---|
+| Direct connection examples | Instrument PC | `pip install PyYAML xlogger-py` |
+| Status queries | Instrument PC | `pip install pycomm3` |
+| Image display | Computer displaying the images | `pip install numpy Pillow matplotlib` |
 
 ## Connection settings
 
-The local measurement and status scripts, gRPC server and clients read `example/config_wi5000.yml` at startup. When you pass `config`, its settings take precedence over all corresponding arguments, including IP addresses and ports. Fields omitted from YAML use Config defaults. Omit `config` to use direct arguments. Restart the affected process after editing. Use `python3 -m pip install '.[config]'` for YAML support alone. Both `.[examples]` and `.[grpc]` include PyYAML.
+The local measurement and status scripts, gRPC server and clients read `example/config_wi5000.yml` at startup. When you pass `config`, its settings take precedence over all corresponding arguments, including IP addresses and ports. Fields omitted from YAML use Config defaults. Omit `config` to use direct arguments. Restart the affected process after editing.
 
 - `SERVER_HOST` is the gRPC bind address and `SERVER_IP` is the address the client connects to. Both use `SERVER_PORT`. The RPC deadline `TIMEOUT` is in seconds. Use null for no deadline.
 - `WI_IP`, `WI_PORT` and `WI_TIMEOUT` configure controller commands. Use `WI_DELIMITER` for CR or CRLF and `FTP_ENCODING` for the FTP encoding. `FTP_PORT` is the controller port for retrieving stored files.
@@ -78,7 +94,7 @@ See WI-5000 user manual 96M16364, sections 3-4–3-5, 6-6, 6-13–6-14, 8-2–8-
 
 ## Measure over gRPC and view images on the client
 
-Run `python3 -m pip install '.[examples]'` from the repository root on both computers. Check external triggering and controller outputs before starting the server. Only the measurement command below triggers an inspection. Running the local measurement example as well triggers a second inspection.
+Prepare the example environment on both computers. Check external triggering and controller outputs before starting the server. Only the measurement command below triggers an inspection. Running the local measurement example as well triggers a second inspection.
 
 | Task | Command |
 |---|---|

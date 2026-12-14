@@ -4,6 +4,14 @@
 
 [![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
 
+## v0.1.1
+
+### Documentation
+
+- Simplified the README installation instructions to `pip install wi5000`. The setup guide lists which computer needs each additional package for gRPC, direct connection examples, status queries and image display.
+- Added a README example that checks the connection with `get_mode()` without triggering a capture. The example for retrieving the last measurement now passes the local server's IP address and port directly to `DeviceProxy`.
+- Updated the measurement guide and the direct connection example instructions to run the examples with the installed package without setting `PYTHONPATH`.
+
 ## v0.1.0
 
 ### Added

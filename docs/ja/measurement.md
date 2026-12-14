@@ -73,9 +73,9 @@ for name, image in last["images"].items():
 
 ## 保存記録を読み直す
 
-`PYTHONPATH=src python3 example/local/get_measurement_results.py` で最新の `example/local/results/<実行日時>/measurement.json` を読み、画像パスを確認します。画素値をそのまま物理的な高さに換算する機能はありません。
+`python3 example/local/get_measurement_results.py` で最新の `example/local/results/<実行日時>/measurement.json` を読み、画像パスを確認します。画素値をそのまま物理的な高さに換算する機能はありません。
 
-ローカルと gRPC の両方の `meas.py` は、測定直後に同じフォルダーの `plot_measurement.py` の関数で描画します。 `wi.get_last_measurement()` で直前の測定番号、合否、測定値と `images` を取得します。`images` は画像種別・撮像回をキーとする NumPy 配列の辞書です。測定時に BMP を読み込み、表示時はメモリの行列を使います。未測定、測定中、受信失敗後、再起動後は取得できません。画像取得には NumPy と Pillow（`.[images]`）、描画には Matplotlib が必要です。
+ローカルと gRPC の両方の `meas.py` は、測定直後に同じフォルダーの `plot_measurement.py` の関数で描画します。 `wi.get_last_measurement()` で直前の測定番号、合否、測定値と `images` を取得します。`images` は画像種別・撮像回をキーとする NumPy 配列の辞書です。測定時に BMP を読み込み、表示時はメモリの行列を使います。未測定、測定中、受信失敗後、再起動後は取得できません。画像取得には NumPy と Pillow、描画には Matplotlib が必要です。
 
 最新回に JSON がない場合は以前の結果を代用しません。`run.log` と `example/local/meas.log` で TG 受付、転送、例外を確認してください。応答不明時に自動再送しません。再度 `meas()` を実行すると別の検査になります。
 
