@@ -4,12 +4,20 @@
 
 ## 現在の到達点
 
+v0.1.0 の準備。比較元はローカルタグ v0.0.0（3d384e7102367f162ee65ce3ef7f64f0a5424bd5）。日英の変更履歴に移行手順を記載した。ローカル例は example/local/、同期 gRPC 例は example/ 直下。旧版の height_path、contrast_path を含む模擬記録を原本の変更なしで image_paths に復元し、画像行列のコピーを変更しても保持結果が変わらないことを確認。公開41操作を日英 API 一覧・同期スタブと照合した。
+
 3本のサンプルの呼び出しをモックで確認。meas() はローカルの模擬通信で検証。設定モードからの R0 と TG 各1回を模擬通信5件で確認。is_busy() は模擬信号16通りで確認。Python 3.12.11 の is_busy.py は pycomm3 未導入で接続前に停止。現行版の実機動作は未確認。数値出力項目の選定は保留中。
+
+## 直前の画像取得
+
+96M16364 の 6-14 に従い、[format.json](example/local/format.json) の image_names には自動命名の画像種別と撮像回を設定する。[設定例](example/local/format.md)。出力総数はファイル名から分からないため本体の出力と合わせる。測定開始は TG 1回のまま。複数回撮像の追加トリガーや連番命名は対象外。
+
+Python 3.12.11、grpc-frame 0.5.11 で公開41操作の Describe・同期プロキシ・生成スタブを照合。127.0.0.1 で未測定時のエラーと、合成画像1枚・3枚の分割転送、別クライアントからの再取得、全画素一致を確認。別途、FTP 受信通知を模擬し、逆順の BMP 1～3枚を測定、記録転送、試験用ファイル削除後の行列取得、両例の Agg 描画まで確認。実機の複数回撮像・別 PC・GUI は未確認。
 
 ## 検査合否と測定条件
 
-- `meas()` と `get_measurement_results()` の戻り値の `result["result"]` は画像ペアの総合判定（OK=True、NG=False）。旧記録の verdict を読込時に変換する。採用したテキストの judgments.overall（0=OK、1=NG）が画像と異なる場合は例外。未取得を NG にしない。
-- [設定と戻り値一覧](example/example_README.md) を参照。program、condition、delay_ms、limits は meas 引数、set_meas_defaults の既定値、本体現行値の順。検査設定の切替は未保存の変更を破棄する。ツールの公差は数値の下限・上限を DR で読み、変更時だけ DW 後に再照合する。途中失敗時の復元はない。
+- `meas()` と `get_measurement_results()` の戻り値の `result["result"]` は画像群の総合判定（OK=True、NG=False）。旧記録の verdict を読込時に変換する。採用したテキストの judgments.overall（0=OK、1=NG）が画像と異なる場合は例外。未取得を NG にしない。
+- [設定と戻り値一覧](example/local/example_README.md) を参照。program、condition、delay_ms、limits は meas 引数、set_meas_defaults の既定値、本体現行値の順。検査設定の切替は未保存の変更を破棄する。ツールの公差は数値の下限・上限を DR で読み、変更時だけ DW 後に再照合する。途中失敗時の復元はない。
 - 96M16364 の 3-2～3-5、4-3、4-6、4-72、6-3、6-18、9-7～9-12、10-2、10-5 を参照。ヘッド型式、実距離、領域、ツール番号、単位、公差は実機未確認。設置距離を基準距離 18 mm と仮定しない。
 - ローカル模擬通信5件で設定切替、実行条件、遅延 0 の優先、公差変更と読戻し、合否の保存を検証。模擬応答で画像とテキストの判定矛盾、読戻し不一致時の TG 抑止、旧記録の変換を確認。実機への書き込みは未検証。
 
@@ -28,24 +36,29 @@
 | `get_measurement_status(cip=None)` | 省略時は自動で接続・切断し、EtherNet/IP の入力 Assembly 100、属性 3 を1回読む | 実機の設定と割付は未確認 |
 | `get_measurement_record()` | Ethernet 無手順の「10桁の測定番号,測定値,…」を1行受信し、番号と全文を返す | 本体状態を監視しない。 |
 | `get_measurement_results(save_dir)` | 最新の日時フォルダーから測定結果を読む | 未保存なら以前の回を返さず FileNotFoundError |
-| `get_images(result=...)` | 保存済み結果から高さ・コントラスト画像のパスを返す | 通信もトリガーも行わない |
-| `get_images()` | 自動命名の日時・測定番号・総合判定が一致する BMP 2枚を高さ、コントラスト順で返す | 測定番号省略時は最初に揃った組。他の入力や滞留分とは区別できない |
+| `get_images(result=...)` | 保存済み結果から全画像のパスを返す | 通信もトリガーも行わない |
+| `get_images()` | 自動命名の日時・測定番号・総合判定が一致する全 BMP を設定順で返す | 測定番号省略時は最初に揃った組。他の入力や滞留分とは区別できない |
 | `set_trigger_enabled(False)` | TE,0 で以降の全トリガー入力を禁止 | 受付済みの測定は継続する。進行中の測定を取り消す API は未実装 |
 | `set_all_measurement_outputs_enabled(enabled)` | ドライバーの `set_output_enabled` に委譲し、OE で画像・測定結果・端子出力を同時に切り替える | 禁止時は出力バッファーも消去。画像だけの切替は不可。実機未検証 |
 
 ### 状態監視の再開手順
 
 1. [状態読取り実装](src/wi5000/wi5000_driver.py) と本体マニュアル 9-72、9-74、実機の［データ構成］を照合する。現行コードは先頭を0バイト目として、1バイト目の bit 0 を READY、3バイト目の bit 0～2 を順に RUN、BUSY、EXPOSURE_BUSY と解釈する。これは現行コードの想定。実機でこの割付が有効かは未確認。
-2. Ethernet 無手順と EtherNet/IP は別接続。Python 3.12.11 で Matplotlib は利用可能、`pycomm3` は未導入。EtherNet/IP の有効化状況、PLC リンクとの排他、設定反映時の再起動を確認する。状態取得の単体例は [is_busy.py](example/is_busy.py)。この例は TG を送らない。
+2. Ethernet 無手順と EtherNet/IP は別接続。Python 3.12.11 で Matplotlib は利用可能、`pycomm3` は未導入。EtherNet/IP の有効化状況、PLC リンクとの排他、設定反映時の再起動を確認する。状態取得の単体例は [is_busy.py](example/local/is_busy.py)。この例は TG を送らない。
 3. 状態監視を実装する際は、撮像中の短い信号を取り逃がす場合、コマンド処理でも BUSY が立つ場合、測定開始前から BUSY がオフの場合を区別する。完了の根拠がない場合や通信断を成功として返さない。タイムアウトと再送禁止を維持する。
 4. meas() の cip 指定時は画像取得後に処理状態を再照会する。TG 直後からの連続監視や画像に依存しない終了判定は未実装。次回は本体の信号割付とmeas() を実機で確認する。
+
+## 接続設定
+
+起動例は [config_wi5000.yml](example/config_wi5000.yml) をスクリプト基準で読み、Config インスタンスを渡す。config 指定時は YAML 省略項目も含め Config の値を優先する。config 省略時は個別引数、既定値の順。Config.load_yaml はプロセス全体の既定値を変えるので通常例には使わない。FORMAT_FILE は YAML 基準。PyYAML は config、grpc、examples で導入し、直接指定の基本通信は標準ライブラリだけでも利用可能。
+Python 3.12.11 でConfig と直接値の競合、直接指定のみ、不正値の拒否を確認。grpc-frame 0.5.11 と 0.5.21 のループバックで別作業ディレクトリから YAML 経由の起動と模擬記録の取得を確認。実機は未接続。
 
 ## 実機構成
 
 | 用途 | 送信元 → 接続先 | 備考 |
 |---|---|---|
 | 制御・数値結果 | Mac `192.168.10.30` → WI `192.168.10.20:8500` | TCP、終端 CR。数値結果は同じ接続に本体が出力する |
-| 画像直接転送 | WI `192.168.10.20` → Mac `192.168.10.30:2121` | パッシブ FTP。ユーザー `wi`、パスワード空欄。受信設定は [meas.py](example/meas.py) |
+| 画像直接転送 | WI `192.168.10.20` → Mac `192.168.10.30:2121` | パッシブ FTP。ユーザー `wi`、パスワード空欄。受信設定は [meas.py](example/local/meas.py) |
 | 本体の既存ファイル取得 | Mac → WI `192.168.10.20:21` | 別経路。匿名読取り。装着有無は未確定 |
 | 本体画面の操作 | Windows → WI の PC 用 USB 端子 | WI-H1 の WI Series Terminal-Software からリモートデスクトップで操作 |
 
@@ -55,36 +68,56 @@
 
 測定番号（measurement_number）は WI の［測定回数］に対応する累積番号。リセットで再使用される。測定の繰り返し数は指定しない。
 
-## サンプルの入口
+## gRPC の入口
 
-[実行方法と WI 側の設定](example/example_README.md)。WI5000Ctrl の format_file に受信書式の JSON を渡す。保存結果の output_config はその測定に適用した定義。
+[server.py](example/server.py) が WI に接続する Mac の起動例。利用 PC は [meas.py](example/meas.py)、[is_busy.py](example/is_busy.py)、[get_measurement_results.py](example/get_measurement_results.py) から同期 DeviceProxy("WI5000Ctrl", ...) を使う。[起動・接続手順](README.ja.md) を参照。既定の 127.0.0.1:50051 は同一 PC 用。WI の受信設定は example/local/format.json を共用する。
 
-- [meas.py](example/meas.py) のみが meas() で TG を1回発行。同ファイルの check_settings(wi) は照会のみ。現行条件を維持し、FTP で届く画像と、無手順通信で届く測定テキストを Mac の `example/results/<実行日時>/` に保存する。[format.json](example/format.json) で有効な出力を待ち、指定した一方だけを採用する。WI の出力設定を自動取得する機能はない。
-- [is_busy.py](example/is_busy.py) は別プロセスで本体信号を1回照会する。
-- [get_measurement_results.py](example/get_measurement_results.py) は最新回の保存結果を表示する。再接続も再測定もしない。
+src/wi5000/server_grpc/ に登録、サーバー、分割転送、同期クライアントを分離した。装置側は example/server_results、利用側は example/results の下に同じ日時名で保存する。転送のみの再試行には get_measurement_results(save_dir, run=日時名) を使う。通信断で TG の成否が不明なら再発行しない。
+
+WI5000GrpcServer は WI5000Ctrl を継承する。起動関数の ctrl= に初期化済みインスタンスを渡す場合は同じ save_dir の WI5000GrpcServer を指定する。同期 DeviceProxy の close は共有機器接続を閉じ、close_channel は利用 PC のチャネルだけを閉じる。単独 FTP の装置側保存先は server_results/ftp/ 以下。登録アカウントは両 PC の設定を揃える（[設定](docs/ja/setup.md)）。
+
+旧版は Python 3.12.11 と grpc-frame 0.5.11、手元の 0.5.21 でループバック試験。公開40操作の Describe・同期クライアント・スタブとの照合、模擬測定、状態確認、画像2枚と記録の取得・再取得、単独 FTP 操作の模擬転送、機器切断と再接続、チャネル終了を確認。別 PC 間、実機、GUI は未検証。
+
+公開 API または Factory 登録を変更したら、ルートで `PYTHONPATH=src python3 -m wi5000.server_grpc.make_pyi` を実行する。grpc_frame の generate_client_pyi と make_pyi_device_proxy で client.pyi と __init__.pyi を生成する。0.5.11 と 0.5.21 の生成物の一致、実装との引数名の一致、py.typed とスタブの配布対象を確認した。IDE 上の表示は未検証。
+
+ローカルと gRPC の meas.py は meas(save_dir) → get_last_measurement() → plot_measurement(last) の順。gRPC は描画前に close_channel() でチャネルを解放する。[再表示](example/plot_measurement.py) は起動済みサーバーの直前の結果だけを取得する。両側の is_busy.py と get_measurement_results.py はそれぞれ同じ操作とログ項目を使う。Python 3.12.11 のモックで両側の3例と gRPC 再表示の呼び出し順、ログ内容、描画への行列の受け渡しを確認。実機と GUI は未確認。
+
+## ローカルサンプルの入口
+
+[実行方法と WI 側の設定](example/local/example_README.md)。WI5000Ctrl の format_file に受信書式の JSON を渡す。保存結果の output_config はその測定に適用した定義。
+
+- [meas.py](example/local/meas.py) のみが meas() で TG を1回発行。同ファイルの check_settings(wi, logger) は照会のみ。現行条件を維持し、FTP で届く画像と、無手順通信で届く測定テキストを Mac の `example/local/results/<実行日時>/` に保存する。[format.json](example/local/format.json) で有効な出力を待ち、指定した一方だけを採用する。WI の出力設定を自動取得する機能はない。
+- [is_busy.py](example/local/is_busy.py) は別プロセスで本体信号を1回照会する。
+- [get_measurement_results.py](example/local/get_measurement_results.py) は最新回の保存結果を表示する。再接続も再測定もしない。
 
 - [WI5000Ctrl](src/wi5000/wi5000_ctrl.py) が [WI5000Driver](src/wi5000/wi5000_driver.py)、[WI5000FTPClient](src/wi5000/wi5000_ftp_client.py)、[WI5000FTPServer](src/wi5000/wi5000_ftp_server.py) を保持して委譲する。本体のエラー応答は [WI5000Error](src/wi5000/wi5000_error.py)。
 
-[plot.py](example/plot.py) は結果表示用の補助モジュール。単独実行でも最新の保存記録を開く。Python 3.12.11 と Matplotlib の Agg で、既存の高さ・コントラスト BMP、測定番号、合否を含む preview.png の生成を確認。GUI ウィンドウは未確認。
+ローカルと gRPC の両方の `meas.py` は、測定直後に同じフォルダーの `plot_measurement.py` の関数で描画します。 `wi.get_last_measurement()` で直前の測定番号、合否、測定値と `images` を取得します。`images` は画像種別・撮像回をキーとする NumPy 配列の辞書です。測定時に BMP を読み込み、表示時はメモリの行列を使います。未測定、測定中、受信失敗後、再起動後は取得できません。画像取得には NumPy と Pillow（`.[images]`）、描画には Matplotlib が必要です。 gRPC では同じ回の画像名・形状・型・画素を分割転送する。ファイル保存は従来の meas(save_dir) と get_measurement_results(save_dir) の経路。
 
 ## 操作ログ
 
-3本のサンプルは xlogger-py 0.3.0 の XLogger を起動時に1個、INFO で生成し、画面と各スクリプトに対応する example/*.log に追記する。Python 3.12.11 で import を確認。今回のシェルの Python 3.15 には未導入。WI5000Ctrl の logger を Driver、FTPClient、FTPServer、Format に渡す。COBOTTA の例に合わせ各メソッドで self._logger を直接呼び、クラス名・メソッド名と主要な処理結果、通信エラーを記録する。状態照会の詳細は起動側で log_level="debug" を指定する。plot.py の単独実行は画面出力。保存結果の読込は wi.get_measurement_results(save_dir) を使う。partial による差し替えを廃止し、インスタンスメソッドに統一した。既存の測定別 run.log は維持する。
+example/server.py は画面と server.log に出力する。XLogger の rotate で深夜切替、バックアップ30件。運転中のサーバーへの反映は再起動時。起動時の設定と待受先、初回と変化時の状態信号、測定番号・合否・所要時間、転送件数・容量、失敗・中断、停止を記録する。フレームの定型 RPC 引数は出さず警告以上を残す。測定別の run.log は別ファイル。
+
+`SERVER_LOG_DIR` に既存のディレクトリを指定します。相対パスは YAML 基準です。省略、`null`、指定先が存在しない場合は、起動時のカレントディレクトリに `server.log` を作成します。
+
+Python 3.12.11 の一時ディレクトリで起動例を実行し、ループバックと模擬機器で上記のファイル出力を検証。未測定エラー、同一状態の重複抑制、画像と記録の送出、画像ストリームの中断、停止、試験用パスワードの非出力、強制ローテーションを確認。実機未使用。
+
+3本のサンプルは xlogger-py 0.3.0 の XLogger を起動時に1個、INFO で生成し、画面と各スクリプトに対応する example/local/*.log または example/*.log に追記する。Python 3.12.11 で import を確認。今回のシェルの Python 3.15 には未導入。WI5000Ctrl の logger を Driver、FTPClient、FTPServer、Format に渡す。COBOTTA の例に合わせ各メソッドで self._logger を直接呼び、クラス名・メソッド名と主要な処理結果、通信エラーを記録する。状態照会の詳細は起動側で log_level="debug" を指定する。利用 PC の example/plot_measurement.py は画面出力。get_measurement_results.py での保存結果の読込は wi.get_measurement_results(save_dir) を使う。partial による差し替えを廃止し、インスタンスメソッドに統一した。既存の測定別 run.log は維持する。
 
 XLogger の実ファイル出力を一時ディレクトリで検証。ローカルの模擬通信5件でトリガー、画像保存、結果照合、失敗時の記録を確認した。FTP クライアントの認証エラー、状態照会、保存結果の再読込は模擬応答で検証。実機接続なし。
 
 ## 結果の受信
 
-[format.json の記述手順](example/format.md) は FTP と Ethernet の出力一覧を別々に転記する例を掲載。掲載した列、数値、ファイル名は説明用で、実機の確定設定ではない。
+[format.json の記述手順](example/local/format.md) は FTP と Ethernet の出力一覧を別々に転記する例を掲載。掲載した列、数値、ファイル名は説明用で、実機の確定設定ではない。
 
 WI5000Driver は TCP のコマンド応答と可変長の測定行を終端で区切り、測定行を画像の番号と照合する。EtherNet/IP の状態信号もこのクラスが読み取る。WI5000FTPServer は STOR 完了後に対象ファイルを選び、採用する場合は内容を読み取って照合する。両者は列順、型変換、番号照合に [WI5000Format](src/wi5000/wi5000_format.py) を使う。列未設定なら原文のみを保持する。WI5000Ctrl は設定に従って各受信処理を呼び、採用元の値を保存する。保存済み結果は再解釈しない。
 ローカルの模擬通信で2経路の切替、分割受信、次のコマンド、タイムアウト時の切断を確認。実機の結果出力書式、ファイル命名、ヘッダー、追記の有無は未確認。現状は1測定1行の区切り付きテキスト、FTP は単独のファイル転送を想定する。
 
 ## 日英ドキュメント
 
-[README 日本語](README.ja.md)・[英語](README.md)、[変更履歴 日本語](CHANGELOG.ja.md)・[英語](CHANGELOG.md) を用意。対象版は v0.0.0。配布設定はルートの pyproject.toml（wi5000 0.0.0、Python 3.9 以上）。基本機能の外部依存なし。status は pycomm3、examples は pycomm3・xlogger-py・matplotlib を含む。[日本語ガイド](docs/ja/index.md) と [英語ガイド](docs/en/index.md) には接続、測定条件と合否、受信書式、WI5000Ctrl の公開操作40件を収録した。
+[README 日本語](README.ja.md)・[英語](README.md)、[変更履歴 日本語](CHANGELOG.ja.md)・[英語](CHANGELOG.md) を用意。対象版は v0.1.0。配布設定はルートの pyproject.toml（wi5000 0.1.0、Python 3.9 以上）。基本機能の外部依存なし。config は PyYAML、status は pycomm3、images は NumPy・Pillow、grpc は NumPy・Pillow・PyYAML・grpc-frame・xlogger-py、examples はさらに pycomm3・matplotlib を含む。[日本語ガイド](docs/ja/index.md) と [英語ガイド](docs/en/index.md) には接続、測定条件と合否、受信書式、WI5000Ctrl の公開操作41件を収録した。
 
-el-dev01.local の Python 3.12.11、Sphinx 9.1.0、MyST-Parser 5.0.0、sphinx-rtd-theme 3.1.0 でリポジトリ直下から `bash docs/build.sh` を実行する。出力は `docs/_build/html/`。ルートは英語、en と ja を個別生成する。3ビルドとも警告なし。ローカルの言語切替、内部リンク、メソッド一覧、例の構文と列変換を検証した。公開先の想定はローカル origin に基づく `https://kengo-nakada.github.io/wi5000/`。公開設定・デプロイ・外部リンクの到達性は未確認。
+el-dev01.local の Python 3.12.11、Sphinx 9.1.0、MyST-Parser 5.0.0、sphinx-rtd-theme 3.1.0 でリポジトリ直下から `bash docs/build.sh` を実行する。出力は `docs/_build/html/`。ルートは英語、en と ja を個別生成する。3ビルドとも警告なし。ローカルの言語切替、内部リンク、メソッド一覧、例の構文と列変換を検証した。公開先の想定はローカル origin に基づく `https://ohara-lab-su.github.io/wi5000/`。公開設定・デプロイ・外部リンクの到達性は未確認。
 
 ## 原資料
 

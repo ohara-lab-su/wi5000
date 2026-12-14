@@ -1,10 +1,24 @@
 # WI5000Ctrl API reference
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://kengo-nakada.github.io/wi5000/en/api.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://kengo-nakada.github.io/wi5000/ja/api.html)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/api.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/api.html)
 
-[![GitHub](https://img.shields.io/badge/GitHub-kengo--nakada%2Fwi5000-181717?logo=github)](https://github.com/kengo-nakada/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://kengo-nakada.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
 
 Import `WI5000Ctrl` from `wi5000`. Set `wi_ip` to the controller and `receiver_ip` to the local address used for control traffic and FTP reception. The control port is `port=8500`, the controller FTP port is `ftp_port=21` and the automatic receiver uses `receiver_port=2121`. Connection timeout defaults to five seconds. For individual Ethernet commands, call `connect()` first and `close()` in a `finally` block.
+
+## Local and synchronous DeviceProxy behavior
+
+Both interfaces expose the public methods of `WI5000Ctrl` by name. Clients share the server's device connection, measurement defaults and latest snapshot.
+
+| Operation | Local | Synchronous gRPC |
+|---|---|---|
+| `meas(save_dir)` | Save under the specified path | Save on the instrument PC and transfer the same run to the specified client directory |
+| `get_last_measurement()` | Read from the same instance | Stream the latest server image arrays and measurements |
+| `get_measurement_results(save_dir)` | Read the latest saved run | Retrieve the latest server run or pass its timestamped directory name as `run=` |
+| `close()` | Close the device connection | Close the shared device connection on the instrument PC |
+| `close_channel()` | Unavailable | Close only the client channel |
+
+Remote exception types can differ from local ones. Check the server's `server.log` for the failure point and trigger acknowledgement.
 
 ## Connection and mode
 
@@ -46,7 +60,8 @@ Import `WI5000Ctrl` from `wi5000`. Set `wi_ip` to the controller and `receiver_i
 | API | Behavior |
 |---|---|
 | `get_measurement_results(save_dir)` | Read the latest run. A missing latest record raises FileNotFoundError |
-| `get_images(result=result)` | Return saved height and contrast paths in order. Omitting result waits on an active receiver |
+| `get_last_measurement()` | Read measurement_number, result, measurements and images (name to NumPy array) from memory |
+| `get_images(result=result)` | Return saved paths in configured order. Without result, wait for image_names on the running FTP receiver |
 | `read_result()` / `read_result_text()` | Consume one Ethernet record as bytes or text |
 | `get_buffered_measurement_lines()` / `get_measurement_record()` | Consume buffered complete lines or read one record starting with a ten-digit counter |
 | `start_ftp_server(save_dir, user, password, *, port=21)` | Start manual reception with an existing folder and receiver_ip. Do not combine with automatic reception in meas |
@@ -71,7 +86,7 @@ result = wi.meas(
 
 See [Measurement settings](measurement.md) for `program`, `condition`, `delay_ms` and `limits`. The `timeout=60.0` argument specifies seconds after TG acceptance. Pass a connected CIPDriver as `cip` to check signals before and after capture. Set `remote_dir` to pull new images from a controller directory. This option cannot be combined with FTP result file reception.
 
-For a controller ER reply, inspect `WI5000Error.command` and `code`. Reception deadlines raise `TimeoutError`. Format errors or inconsistent judgments raise `ValueError`. Do not resend TG when acceptance is uncertain. The measurement, status and result examples each create one XLogger at startup and record operations and failures in a matching .log file. The default is INFO. Set log_level to "debug" on XLogger to trace polling and command names. Standalone plot.py logs to the console only.
+For a controller ER reply, inspect `WI5000Error.command` and `code`. Reception deadlines raise `TimeoutError`. Format errors or inconsistent judgments raise `ValueError`. Do not resend TG when acceptance is uncertain. The local and gRPC measurement, status and result examples each create one XLogger at startup and record operations and failures in a matching .log file. The default is INFO. Set log_level to "debug" on XLogger to trace polling and command names. Standalone plot_measurement.py logs to the console only.
 
 ## Which class handles each step?
 
@@ -79,3 +94,15 @@ For a controller ER reply, inspect `WI5000Error.command` and `code`. Reception d
 - `WI5000Driver` distinguishes command replies from measurement records. Status signals use a separate EtherNet/IP connection. Omitting `cip` on a status query opens and closes a connection for that query. Close any connection you supply yourself.
 - `WI5000FTPServer` receives files sent by the WI. `WI5000FTPClient` retrieves files from the controller's FTP server.
 - `WI5000Format` converts [mapped columns](format.md) into typed dictionary entries. Pass a logger at initialization to trace calls across these classes in one log.
+
+## gRPC code completion
+
+The synchronous `DeviceProxy` exposes every public `WI5000Ctrl` method. `wi.close()` closes the shared device connection on the server. Use `wi.close_channel()` to disconnect only the client.
+
+`py.typed` is an empty marker that tells type checkers the installed package provides type information. `client.pyi` describes the synchronous client signatures and `__init__.pyi` describes factory return types.
+
+Import `DeviceProxy` from `wi5000.server_grpc`. The bundled stubs identify the synchronous return type for both `"WI5000Ctrl"` and `"wi5000"` as `WI5000GrpcClient`. After changing public methods or registered names, developers can regenerate the stubs from the repository root with grpc-frame installed.
+
+```bash
+PYTHONPATH=src python3 -m wi5000.server_grpc.make_pyi
+```

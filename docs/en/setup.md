@@ -1,14 +1,40 @@
 # Connection and controller setup
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://kengo-nakada.github.io/wi5000/en/setup.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://kengo-nakada.github.io/wi5000/ja/setup.html)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/setup.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/setup.html)
 
-[![GitHub](https://img.shields.io/badge/GitHub-kengo--nakada%2Fwi5000-181717?logo=github)](https://github.com/kengo-nakada/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://kengo-nakada.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
 
 ## Environment
 
-v0.0.0 requires Python 3.9 or later. Run `python3 -m pip install '.[examples]'` from the repository root to install XLogger, pycomm3 for status queries and Matplotlib for the viewer. Use `python3 -m pip install .` for basic control or `python3 -m pip install '.[status]'` to include status queries.
+v0.1.0 requires Python 3.9 or later. Run `python3 -m pip install '.[examples]'` from the repository root to install grpc-frame, XLogger, pycomm3 for status queries and Matplotlib for the viewer. Use `python3 -m pip install .` for basic control or `python3 -m pip install '.[status]'` to include status queries.
 
 Run `export PYTHONPATH=src` from the repository root. Check that your `python3` environment can import `from x_logger import XLogger`. Local example tests used Python 3.12.11 and xlogger-py 0.3.0. Status queries use pycomm3. The viewer uses Matplotlib.
+
+## Connection settings
+
+The local measurement and status scripts, gRPC server and clients read `example/config_wi5000.yml` at startup. When you pass `config`, its settings take precedence over all corresponding arguments, including IP addresses and ports. Fields omitted from YAML use Config defaults. Omit `config` to use direct arguments. Restart the affected process after editing. Use `python3 -m pip install '.[config]'` for YAML support alone. Both `.[examples]` and `.[grpc]` include PyYAML.
+
+- `SERVER_HOST` is the gRPC bind address and `SERVER_IP` is the address the client connects to. Both use `SERVER_PORT`. The RPC deadline `TIMEOUT` is in seconds. Use null for no deadline.
+- `WI_IP`, `WI_PORT` and `WI_TIMEOUT` configure controller commands. Use `WI_DELIMITER` for CR or CRLF and `FTP_ENCODING` for the FTP encoding. `FTP_PORT` is the controller port for retrieving stored files.
+- `RECEIVER_IP` is the instrument computer's source and receive address. `RECEIVER_PORT`, `RECEIVER_USER` and `RECEIVER_PASSWORD` configure incoming FTP transfers. Keep credentials on the instrument computer. The client only needs gRPC and logging settings.
+- `FORMAT_FILE` resolves relative to the YAML file. Output columns remain in `local/format.json`.
+
+The following status query requires a running server and pycomm3 on the instrument PC.
+
+```python
+from wi5000.config import Config
+from wi5000.server_grpc import DeviceProxy
+from x_logger import XLogger
+
+config = Config("example/config_wi5000.yml")
+logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
+wi = DeviceProxy("WI5000Ctrl", config=config, logger=logger)
+try:
+    busy = wi.is_busy()
+    logger.info(f"Busy = {busy}")
+finally:
+    wi.close_channel()
+```
 
 ## Connection direction
 
@@ -24,7 +50,7 @@ These addresses and ports are example settings. Direct transfers do not require 
 
 1. In the capture settings, select external Ethernet triggering and normal capture under advanced settings. Internal triggering starts repeated capture upon entering run mode. Multiple capture requires several inputs per measurement.
 2. Under environment settings, external I/O, FTP, configure the outbound client for the Mac IP, port 2121, passive mode, user `wi` and the password used by the example. The WI's own listening port is a separate setting.
-3. In display/output settings, configure image output for FTP, every inspection and automatic naming. Send both height and contrast images. Exclude competing triggers and pending transfers.
+3. In display/output settings, configure image output for FTP, every inspection and automatic naming. Match the selected outputs to `image_names`. Exclude competing triggers and pending transfers.
 4. For numerical values or judgments, select the desired items in the Ethernet and FTP output screens and [map the columns](format.md). Close the settings dialogs.
 
 ## Check the connection without capturing
@@ -33,13 +59,11 @@ These addresses and ports are example settings. Direct transfers do not require 
 from x_logger import XLogger
 
 from wi5000 import WI5000Ctrl
+from wi5000.config import Config
 
-logger = XLogger(log_level="info", logger_name="wi5000_client")
-wi = WI5000Ctrl(
-    wi_ip="192.168.10.20",
-    receiver_ip="192.168.10.30",
-    logger=logger,
-)
+config = Config("example/config_wi5000.yml")
+logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
+wi = WI5000Ctrl(config=config, logger=logger)
 wi.connect()
 try:
     logger.info(f"Echo = {wi.echo()}, controller time = {wi.get_controller_time()}")
@@ -51,3 +75,33 @@ finally:
 `echo()` verifies that EC returns the string sent. The default reply `WI5000` is the test string. It cannot establish the device model or trigger readiness. Continue to [Measurement and results](measurement.md).
 
 See WI-5000 user manual 96M16364, sections 3-4–3-5, 6-6, 6-13–6-14, 8-2–8-4, 9-6, 9-17 and 9-20.
+
+## Measure over gRPC and view images on the client
+
+Run `python3 -m pip install '.[examples]'` from the repository root on both computers. Check external triggering and controller outputs before starting the server. Only the measurement command below triggers an inspection. Running the local measurement example as well triggers a second inspection.
+
+| Task | Command |
+|---|---|
+| Start on the instrument Mac | `python3 example/server.py` |
+| Measure once, save and display on the client | `python3 example/meas.py` |
+| Query status on the client | `python3 example/is_busy.py` |
+| Retrieve the latest run again | `python3 example/get_measurement_results.py` |
+| Redisplay images from server memory | `python3 example/plot_measurement.py` |
+
+The default `127.0.0.1:50051` works on one computer. For separate computers, set both `SERVER_HOST` and `SERVER_IP` in the YAML file to the Mac address reachable by the client. Use only a trusted isolated LAN because the service has no authentication or encryption. The instrument sends FTP data separately to `192.168.10.30:2121`.
+
+The instrument PC logs the configuration path, endpoints, listener startup, state changes, measurement number, inspection decision, duration, transfer counts and sizes, errors and shutdown to the console and `server.log`. The first entry after midnight rotates the log. Up to 30 backups are retained. Listener startup does not confirm a WI connection. Check the client for local save completion after the server finishes sending.
+
+Set `SERVER_LOG_DIR` to an existing directory. Relative paths resolve from the YAML file. If the setting is omitted, null or points to a missing directory, the server writes `server.log` in the working directory used to launch it.
+
+The server reads `example/local/format.json` and keeps originals in `example/server_results/`. Under `example/results/` the client saves the matching timestamped directory with the measurement record, all configured BMPs, log and optional FTP result file. To redisplay the last measurement, run `python3 example/plot_measurement.py` while the server is running. Any connected client can retrieve the last images from server memory without triggering, transferring files or writing a preview.
+
+The synchronous `DeviceProxy` exposes every public `WI5000Ctrl` method. `wi.close()` closes the shared device connection on the server. Use `wi.close_channel()` to disconnect only the client.
+
+For a direct address, use `wi = DeviceProxy("WI5000Ctrl", server_ip="127.0.0.1", server_port=50051, logger=logger)`. When you supply `cip`, the server reads EtherNet/IP status locally. The connection object stays on the client.
+
+The paths passed to `download_file()` and `start_ftp_server()` belong to the client. The latter starts the FTP receiver on the server. Call `receive_file()` or `get_images()` to transfer received files to the client. `get_images(result=...)` checks previously saved images locally.
+
+Use the default arguments for anonymous device FTP. For named downloads, match `FTP_USER` and `FTP_PASSWORD` on both PCs. For standalone reception, match `RECEIVER_USER` and `RECEIVER_PASSWORD`. Pass the matching values to the method. The client checks them locally and the server uses its own settings. No credentials travel in the RPC. Automatic reception in `meas()` uses only the server configuration.
+
+Concurrent measurements are rejected. If a transfer fails, retrieve the server directory by name with `wi.get_measurement_results(save_dir, run="20261214_123045_123456")` without triggering again. Omitting run retrieves the latest inspection. Different files in an existing destination are never overwritten.

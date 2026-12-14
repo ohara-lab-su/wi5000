@@ -1,73 +1,85 @@
-# wi5000 v0.0.0
+# wi5000 v0.1.0
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](README.md) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](README.ja.md)
 
-[![GitHub](https://img.shields.io/badge/GitHub-kengo--nakada%2Fwi5000-181717?logo=github)](https://github.com/kengo-nakada/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://kengo-nakada.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
 
-KEYENCE WI-5000 シリーズを Python で制御し、1回の検査の合否、測定値、高さ画像、コントラスト画像を取得するライブラリです。`WI5000Ctrl.meas()` は受信を準備してトリガーを1回送り、同じ測定の画像2枚と指定した測定情報を保存します。
+KEYENCE WI-5000 を Python から直接、または gRPC 経由で制御します。`meas()` はトリガーを1回送り、同じ検査の合否・測定値・画像を保存します。**合格は `result["result"] == True`、不合格は `False`** です。通信失敗や判定の矛盾は例外になります。
 
-**`result["result"]` は合格なら `True`、不合格なら `False` です。** 画像が揃わない場合や通信失敗時は例外を返します。
+## v0.1.0 で変わったこと
+
+**直接接続の例は [example/local/](example/local/) に移動しました。** [example/](example/) 直下は同期 gRPC 用です。どちらも同じ機器操作を使い、測定後は `get_last_measurement()` で画像行列を取得できます。[v0.0.0 からの移行手順](CHANGELOG.ja.md) を参照してください。
 
 ## インストール
 
-Python 3.9 以上が必要です。リポジトリ直下で、用途に合うコマンドを1つ実行します。
+Python 3.9 以上が対象です。サンプルを使う場合はリポジトリ直下で次を実行します。gRPC では両 PC に導入します。
 
-| 用途 | コマンド |
-|---|---|
-| 基本制御、FTP 送受信、保存結果の読込 | `python3 -m pip install .` |
-| 基本機能と EtherNet/IP による状態照会 | `python3 -m pip install '.[status]'` |
-| 全サンプルの実行と画像表示 | `python3 -m pip install '.[examples]'` |
-
-サンプルと `format.json` はリポジトリの `example/` にあります。
-
-## 実行前の確認
-
-- 動作確認環境は Python 3.12.11。3本のサンプルには `xlogger-py`、状態照会には `pycomm3`、画像表示には `matplotlib` が必要です。
-- [接続と本体設定](docs/ja/setup.md) に従い、**通常撮像・外部 Ethernet トリガー**を確認してください。内部トリガーでは運転移行だけで撮像が始まります。空パスワードの例は隔離した機器用 LAN 専用です。
-- [example/format.json](example/format.json) は TCP の測定行1行と FTP の画像2枚を待ちます。列名は未設定です。画像だけを出す本体では、[受信書式](docs/ja/format.md) に従い両経路の `enabled` を `false` にします。
-
-## 1回測定する
-
-リポジトリ直下で `PYTHONPATH=src` を指定して実行します。以下のコードと `meas.py` はそれぞれ1回撮像します。同じ検査では片方だけを実行してください。
-
-```python
-from pathlib import Path
-
-from x_logger import XLogger
-
-from wi5000 import WI5000Ctrl
-
-logger = XLogger(log_level="info", logger_name="wi5000_client")
-wi = WI5000Ctrl(
-    wi_ip="192.168.10.20",
-    receiver_ip="192.168.10.30",
-    receiver_port=2121,
-    receiver_user="wi",
-    receiver_password="",
-    format_file=Path("example/format.json"),
-    logger=logger,
-)
-result = wi.meas(Path("example/results"))
-logger.info(f"Inspection passed = {result['result']}")
-height, contrast = wi.get_images(result=result)
+```bash
+python3 -m pip install '.[examples]'
 ```
 
-## サンプル
-
-| 目的 | リポジトリ直下でのコマンド |
+| 必要な機能 | インストール対象 |
 |---|---|
-| [測定・保存](example/meas.py) | `PYTHONPATH=src python3 example/meas.py` |
-| [撮像中・処理中かを照会](example/is_busy.py) | `PYTHONPATH=src python3 example/is_busy.py` |
-| [最新の保存結果と画像を表示](example/get_measurement_results.py) | `PYTHONPATH=src python3 example/get_measurement_results.py` |
+| 基本制御、FTP、保存記録の読込 | `.` |
+| YAML 設定 | `.[config]` |
+| 画像行列の取得 | `.[images]` |
+| EtherNet/IP による状態照会 | `.[status]` |
+| gRPC サーバー・同期クライアント、画像、YAML、XLogger | `.[grpc]` |
+| 上記すべてと Matplotlib による表示 | `.[examples]` |
 
-`example/results/<実行日時>/` に `measurement.json`、高さ・コントラストの BMP、`run.log` が残ります。結果表示は本体に接続せず、保存済みの画像を読みます。状態照会の `False` は検査の合否や完了を表しません。
+## 測定前の設定
 
-[plot.py](example/plot.py) は結果表示の補助モジュールです。単独で実行するには `PYTHONPATH=src python3 example/plot.py` を使います。
+1. [接続と本体設定](docs/ja/setup.md) に従い、通常撮像・外部 Ethernet トリガー、画像の毎回出力・自動命名を確認します。内部トリガーでは運転移行だけで撮像が始まります。
+2. [config_wi5000.yml](example/config_wi5000.yml) を確認します。例では装置 PC から WI の `192.168.10.20:8500` に接続し、WI から装置 PC の `192.168.10.30:2121` に FTP で画像を送ります。`config=` 指定時は省略項目の既定値を含む設定一式が優先されます。IP を直接渡す場合は `config` を省略します。
+3. [format.json](example/local/format.json) を本体出力に合わせます。配布例は HEIGHT、CONTRAST と TCP 測定行1行を待ちます。`fields` は空なので測定行は原文で取得します。画像だけなら `ethernet.enabled` と `ftp.enabled` を両方 `false` にします。[列順と画像名の設定](docs/ja/format.md)
 
-## 詳細
+## 実行
 
-[測定条件と結果](docs/ja/measurement.md) · [API 一覧](docs/ja/api.md) · [出力項目の転記例](example/format.md) · [変更履歴](CHANGELOG.ja.md)
+リポジトリ直下で実行します。**撮像するのは各列の `meas.py` です。同じ検査では片方だけを実行してください。**
 
-現行版はローカルの模擬通信で検証しています。実機での出力列、FTP 結果ファイルの転送方式、EtherNet/IP の信号割付は未確認です。
+| 操作 | 直接接続 | gRPC |
+|---|---|---|
+| 装置 PC でサーバー起動 | 不要 | `python3 example/server.py` |
+| 測定、保存、表示 | `python3 example/local/meas.py` | `python3 example/meas.py` |
+| 撮像中・処理中かを照会 | `python3 example/local/is_busy.py` | `python3 example/is_busy.py` |
+| 最新の保存記録を取得 | `python3 example/local/get_measurement_results.py` | `python3 example/get_measurement_results.py` |
+| 直前の画像を再表示 | 同じインスタンスで `get_last_measurement()` | `python3 example/plot_measurement.py` |
 
-文書は Sphinx、MyST-Parser、sphinx-rtd-theme を導入した環境で `bash docs/build.sh` を実行すると `docs/_build/html/` に生成されます。
+gRPC の既定値は同一 PC 用の `127.0.0.1:50051` です。別 PC では `SERVER_HOST` と `SERVER_IP` を装置 PC の到達可能な IP に合わせます。gRPC は認証・暗号化なし、FTP は平文です。信頼できる隔離 LAN 内で使用してください。
+
+サーバーは画面と `server.log` に記録し、日別に30世代を保持します。`SERVER_LOG_DIR` は YAML 基準です。未指定、null、ディレクトリがない場合は起動時のカレントに保存します。
+
+## Python から直前の検査を確認する
+
+起動中のサーバーで測定が完了していれば、次の例で合否と画像サイズを取得できます。新しいトリガーは送りません。直接接続での測定は [測定例](docs/ja/measurement.md) を参照してください。
+
+```python
+from x_logger import XLogger
+from wi5000.config import Config
+from wi5000.server_grpc import DeviceProxy
+
+config = Config("example/config_wi5000.yml")
+logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
+wi = DeviceProxy("WI5000Ctrl", config=config, logger=logger)
+try:
+    last = wi.get_last_measurement()
+finally:
+    wi.close_channel()
+
+logger.info(f"Measurement {last['measurement_number']}, passed={last['result']}")
+for name, image in last["images"].items():
+    logger.info(f"{name} {image.shape} {image.dtype}")
+```
+
+## 結果の読み方
+
+- `meas(save_dir)` は日時フォルダーに `measurement.json`、設定した BMP、`run.log`、受信した場合は FTP の結果ファイルを保存します。直接接続は `example/local/results/`、gRPC は装置 PC の `example/server_results/` と利用 PC の `example/results/` です。
+- `get_last_measurement()["images"]` は画像名ごとの NumPy 配列です。高さ BMP の画素は表示用で、物理的な高さへの換算は行いません。メモリの内容は次の測定やサーバー再起動で失われます。
+- `get_measurement_results(save_dir)` は最新の保存記録を取得します。`get_images(result=result)` は保存先のパスを返します。転送失敗時は [保存回を指定して再取得](docs/ja/setup.md) できます。応答不明時に `meas()` を再実行すると追加撮像になる可能性があります。
+- `is_busy()` は瞬時の状態です。`False` だけでは合否も測定完了も判定できません。同期プロキシの `close()` は共有機器接続を閉じます。利用 PC だけを切断する場合は `close_channel()` を使います。
+
+## 利用ガイド
+
+[測定条件と結果](docs/ja/measurement.md) · [API 一覧](docs/ja/api.md) · [受信書式](docs/ja/format.md) · [ローカル例](example/local/example_README.md) · [変更履歴](CHANGELOG.ja.md)
+
+Python 3.12.11 の模擬通信で検証しています。実機の出力列、FTP 結果ファイル形式、状態信号の割付は接続先で確認してください。文書は Sphinx、MyST-Parser、sphinx-rtd-theme のある環境で `bash docs/build.sh` を実行すると `docs/_build/html/` に生成されます。

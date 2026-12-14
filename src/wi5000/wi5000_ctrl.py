@@ -3,12 +3,20 @@
 import json
 import logging
 import re
+from copy import deepcopy
 from datetime import datetime
 from math import isfinite
 from pathlib import Path, PurePosixPath
 from time import monotonic, sleep
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+try:
+    import numpy as np
+    from PIL import Image
+except ImportError:
+    Image = None
+
+from .config import Config
 from .wi5000_driver import WI5000Driver
 from .wi5000_error import WI5000Error
 from .wi5000_ftp_client import WI5000FTPClient
@@ -24,6 +32,7 @@ __all__ = ["WI5000Ctrl", "WI5000Error"]
 class WI5000Ctrl:
     """無手順通信の全操作に加え、同じ本体の FTP 取得と受信を管理する。
 
+    config 指定時はその設定一式を優先し、省略時だけ直接引数を使う。
     wi_ip は WI 本体、receiver_ip は制御接続の送信元と画像受信に使う PC の IP。
     ftp_port は本体側の FTP ポート、ftp_encoding は FTP ファイル名の文字コード。
     receiver_user、receiver_password、receiver_port は meas で使用する
@@ -36,24 +45,61 @@ class WI5000Ctrl:
 
     def __init__(
         self,
-        wi_ip: str = "192.168.10.20",
-        port: int = 8500,
+        wi_ip: Optional[str] = None,
+        port: Optional[int] = None,
         *,
         receiver_ip: Optional[str] = None,
-        timeout: float = 5.0,
-        delimiter: bytes = b"\r",
+        timeout: Optional[float] = None,
+        delimiter: Optional[bytes] = None,
         logger: Optional[Any] = None,
         log_level: Optional[str] = None,
-        ftp_port: int = 21,
-        ftp_encoding: str = "cp932",
+        ftp_port: Optional[int] = None,
+        ftp_encoding: Optional[str] = None,
         receiver_user: Optional[str] = None,
         receiver_password: Optional[str] = None,
-        receiver_port: int = 2121,
+        receiver_port: Optional[int] = None,
         format_file: Optional[Union[str, Path]] = None,
+        config: Optional[Config] = None,
     ):
-        if logger is None:
+        if config is not None:
+            wi_ip = config.WI_IP
+            port = config.WI_PORT
+            timeout = config.WI_TIMEOUT
+            ftp_port = config.FTP_PORT
+            receiver_ip = config.RECEIVER_IP
+            receiver_port = config.RECEIVER_PORT
+            receiver_user = config.RECEIVER_USER
+            receiver_password = config.RECEIVER_PASSWORD
+            format_file = config.FORMAT_FILE
+            log_level = config.LOGGER_LEVEL
+            ftp_encoding = config.FTP_ENCODING
+            delimiter = config.delimiter
+        else:
+            if wi_ip is None:
+                wi_ip = Config.WI_IP
+            if port is None:
+                port = Config.WI_PORT
+            if timeout is None:
+                timeout = Config.WI_TIMEOUT
+            if delimiter is None:
+                delimiter = Config().delimiter
+            if ftp_encoding is None:
+                ftp_encoding = Config.FTP_ENCODING
+            if ftp_port is None:
+                ftp_port = Config.FTP_PORT
+            if receiver_ip is None:
+                receiver_ip = Config.RECEIVER_IP
+            if receiver_port is None:
+                receiver_port = Config.RECEIVER_PORT
+            if receiver_user is None:
+                receiver_user = Config.RECEIVER_USER
+            if receiver_password is None:
+                receiver_password = Config.RECEIVER_PASSWORD
+            if format_file is None:
+                format_file = Config.FORMAT_FILE
             if log_level is None:
-                log_level = "INFO"
+                log_level = Config.LOGGER_LEVEL
+        if logger is None:
             logging.basicConfig(level=log_level.upper())
             logger = logging.getLogger(__name__)
         self._logger = logger
@@ -75,6 +121,7 @@ class WI5000Ctrl:
         self._receiver_password = receiver_password
         self._receiver_port = receiver_port
         self._format_file = format_file
+        self._last_measurement = None
         self._result_source = None
         self._default_program = None
         self._default_condition = None
@@ -468,9 +515,10 @@ class WI5000Ctrl:
         cip: Optional[Any] = None,
         remote_dir: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """通常撮像を1回行い、画像と受信済み測定値を保存して返す。
+        """トリガーを1回送り、設定した画像と測定情報を同じ日時フォルダーに保存する。
 
         外部 Ethernet トリガー、自動命名、毎回出力で使用する。
+        format_file の image_names は待ち受ける画像を指定し、撮像回数は変更しない。
         他の入力と滞留画像を除く。必要時は運転に移行し、設定を自動復元しない。
         失敗時も TG は再送しない。正常時は自分で開いた制御接続を閉じ、受信異常時は切断する。
 
@@ -486,7 +534,10 @@ class WI5000Ctrl:
 
         Returns:
             result は合格 True、不合格 False。判定不明や通信失敗は例外。
-            測定条件、測定番号、画像パス、終了根拠、測定テキストも返す。
+            measurement_number は本体の測定番号、image_paths は画像名と保存先の辞書。
+            measurements は設定した測定値、completion は完了の根拠を示す。
+            画像だけを受信する設定では result_source は None になる。
+            NumPy と Pillow があれば、同じ回の画像行列を get_last_measurement() で取得できる。
             有効な経路の結果を待つ。画像取得のみでは BUSY 解除を保証しない。
         """
         self._logger.info(f"== WI5000Ctrl.meas(save_dir={save_dir}, timeout={timeout})")
@@ -520,6 +571,7 @@ class WI5000Ctrl:
         log.write_text("Preparing measurement\n", encoding="utf-8")
         self._logger.info(f"Output directory: {directory}")
         opened = not self._driver.connected
+        self._last_measurement = None
         try:
             if opened:
                 self.connect()
@@ -536,12 +588,16 @@ class WI5000Ctrl:
                 layouts,
             )
             result["output_config"] = config
+            snapshot = None
+            if Image is not None:
+                snapshot = self._meas_snapshot(result)
             pending = directory / "measurement.json.tmp"
             pending.write_text(
                 json.dumps(result, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
             pending.replace(directory / "measurement.json")
+            self._last_measurement = snapshot
             self._logger.info(f"WI5000Ctrl.meas saved {directory / 'measurement.json'}")
             return result
         except Exception as exc:
@@ -556,11 +612,69 @@ class WI5000Ctrl:
             if opened:
                 self._driver.close()
 
+    def _meas_snapshot(self, result: Dict[str, Any]) -> Dict[str, Any]:
+        """照合済みの全 BMP を測定完了時に一度だけ読み込む。"""
+        snapshot = {
+            "measurement_number": result["measurement_number"],
+            "result": result["result"],
+            "measurements": deepcopy(result["measurements"]),
+        }
+        images = {}
+        for key, path in result["image_paths"].items():
+            image = Image.open(path, formats=["BMP"])
+            try:
+                # カラーパレットの番号ではなく、表示色を行列に保持する。
+                if image.mode not in ("L", "RGB", "RGBA"):
+                    images[key] = np.array(image.convert("RGB"))
+                else:
+                    images[key] = np.array(image)
+            finally:
+                image.close()
+        snapshot["images"] = images
+        return snapshot
+
+    def get_last_measurement(self) -> Dict[str, Any]:
+        """直前の測定番号、合否、測定値と全画像の行列を返す。
+
+        このインスタンスの meas が確定した内容を複製する。保存ファイルの再読込や
+        トリガー送信は行わない。get_measurement_results で過去の記録を読んでも更新しない。
+
+        Returns:
+            measurement_number、result、measurements、images を含む辞書。
+            images は画像名をキーとする NumPy 配列の辞書。高さ BMP の画素値を
+            物理的な高さには換算しない。
+
+        Raises:
+            RuntimeError: NumPy または Pillow がない、または保持中の結果がない場合。
+        """
+        self._logger.info("== WI5000Ctrl.get_last_measurement()")
+        if Image is None:
+            raise RuntimeError("Install wi5000[images] for image acquisition")
+        snapshot = self._last_measurement
+        if snapshot is None:
+            raise RuntimeError("No completed measurement in memory")
+        self._logger.info(
+            f"Measurement {snapshot['measurement_number']}: {len(snapshot['images'])} images"
+        )
+        return deepcopy(snapshot)
+
     def get_measurement_results(
         self,
         save_dir: Union[str, Path],
     ) -> Dict[str, Any]:
-        """最新の測定結果を Mac から読み出す。未保存なら古い回で代用しない。"""
+        """指定先の最新の日時フォルダーから測定記録を読み込む。
+
+        Args:
+            save_dir: meas に指定した親ディレクトリ。
+
+        Returns:
+            measurement.json の辞書。旧版の height_path と contrast_path も
+            image_paths にまとめ、読込先に合わせたパスを返す。原本は書き換えない。
+
+        Raises:
+            FileNotFoundError: 測定記録がない場合。最新回が未保存なら古い回で代用しない。
+            ValueError: 判定や画像名の対応が不正な場合。
+        """
         self._logger.info(f"== WI5000Ctrl.get_measurement_results(save_dir={save_dir})")
         try:
             result = self._get_measurement_results_load(save_dir)
@@ -590,15 +704,47 @@ class WI5000Ctrl:
             result["result"] = previous == "OK"
         if type(result["result"]) is not bool:
             raise ValueError("Invalid inspection judgment")
-        for key in ("height_path", "contrast_path"):
-            result[key] = str(folder / Path(result[key]).name)
+        paths = result.get("image_paths")
+        if paths is None:
+            paths = {
+                "HEIGHT": result["height_path"],
+                "CONTRAST": result["contrast_path"],
+            }
+        names = result.get("output_config", {}).get("image_names", list(paths))
+        WI5000FTPServer.validate_image_names(names)
+        if set(names) != set(paths):
+            raise ValueError("Incomplete image record")
+        result.update(
+            WI5000Ctrl._image_paths(
+                names,
+                [folder / Path(paths[k]).name for k in names],
+            ),
+        )
         return result
+
+    @staticmethod
+    def _image_paths(names, paths):
+        """出力順で保存先を対応付け、通常撮像の従来キーも維持する。"""
+        mapping = dict(zip(names, map(str, paths)))
+        if (
+            not mapping
+            or len(mapping) != len(names)
+            or len(set(mapping.values())) != len(names)
+        ):
+            raise ValueError("Missing or duplicate image path")
+        fields = {"image_paths": mapping}
+        for name in ("HEIGHT", "CONTRAST"):
+            if name in mapping:
+                fields[f"{name.lower()}_path"] = mapping[name]
+        return fields
 
     def _meas_config(self):
         """出力経路の選択と列定義をトリガー発行前に確定する。"""
         config = {}
         if self._format_file is not None:
             config = json.loads(Path(self._format_file).read_text(encoding="utf-8"))
+        names = config.setdefault("image_names", ["HEIGHT", "CONTRAST"])
+        WI5000FTPServer.validate_image_names(names)
         if self._result_source is not None:
             config["result_source"] = self._result_source
         selected = config.setdefault("result_source", "ethernet")
@@ -694,18 +840,21 @@ class WI5000Ctrl:
             if config["ethernet"]["enabled"]:
                 self._driver.buffer_measurement(timeout)
             if remote_dir is None:
-                height, contrast = self.get_images(
-                    timeout=max(0, deadline - monotonic())
+                paths = self.get_images(
+                    timeout=max(0, deadline - monotonic()),
+                    image_names=config["image_names"],
                 )
             else:
-                height, contrast = self._meas_download_images(
+                paths = self._meas_download_images(
                     remote_dir,
                     previous,
                     directory,
                     deadline,
+                    config["image_names"],
                 )
             elapsed = monotonic() - begin
-            date, time, number, _, _, verdict = height.stem.split("_")
+            match = WI5000FTPServer.IMAGE_NAME.fullmatch(paths[0].name)
+            stamp, number, _, verdict = match.groups()
             output = self._meas_output(config, layouts, int(number), deadline)
             if verdict.upper() not in ("OK", "NG"):
                 raise ValueError("Missing inspection judgment")
@@ -713,11 +862,13 @@ class WI5000Ctrl:
             overall = output["judgments"].get("overall")
             if overall is not None and passed != (overall == 0):
                 raise ValueError("Image and text judgments disagree")
-            completion = "image_pair"
+            completion = "images"
+            if config["image_names"] == ["HEIGHT", "CONTRAST"]:
+                completion = "image_pair"
             status = None
             if cip is not None:
                 status = self._meas_wait_idle(cip, deadline)
-                completion = "image_pair_and_idle"
+                completion += "_and_idle"
             result = {
                 "result": passed,
                 **output,
@@ -732,11 +883,10 @@ class WI5000Ctrl:
                 "controller_time_before": clock,
                 "local_start": started,
                 "image_elapsed_s": round(elapsed, 6),
-                "image_timestamp": f"{date}_{time}",
+                "image_timestamp": stamp,
                 "measurement_number": int(number),
                 "limits": applied_limits,
-                "height_path": str(height),
-                "contrast_path": str(contrast),
+                **self._image_paths(config["image_names"], paths),
                 "completion": completion,
                 "status_after": status,
             }
@@ -818,34 +968,33 @@ class WI5000Ctrl:
             sleep(0.02)
         raise TimeoutError("Images saved but idle state not confirmed")
 
-    def _meas_download_images(self, folder, previous, destination, deadline):
-        """本体側の指定フォルダーに新しく揃った同一測定の2枚だけを取得する。"""
-        pattern = re.compile(
-            r"([0-9]{6}_[0-9]{6}_[0-9]{10})_IMG_(HEIGHT|CONTRAST)_(OK|NG)\.bmp",
-            re.IGNORECASE,
-        )
+    def _meas_download_images(self, folder, previous, destination, deadline, names):
+        """本体側で新たに揃った同一測定の全画像を指定順に取得する。"""
         while True:
-            pairs = {}
+            groups = {}
             for entry in self.list_files(folder):
                 name = PurePosixPath(entry).name
-                match = pattern.fullmatch(name)
+                match = WI5000FTPServer.IMAGE_NAME.fullmatch(name)
                 if not match or name in previous:
                     continue
-                stamp, kind, verdict = match.groups()
-                pair = pairs.setdefault((stamp, verdict.upper()), {})
-                pair[kind.upper()] = name
-            if len(pairs) > 1:
+                stamp, number, key, verdict = match.groups()
+                group = groups.setdefault((stamp, number, verdict.upper()), {})
+                key = key.upper()
+                if key not in names or key in group:
+                    raise ValueError(f"Unexpected image: {name}")
+                group[key] = name
+            if len(groups) > 1:
                 raise ValueError("新しい測定画像が複数組あります")
-            for pair in pairs.values():
-                if len(pair) == 2:
+            for group in groups.values():
+                if len(group) == len(names):
                     paths = []
-                    for kind in ("HEIGHT", "CONTRAST"):
-                        name = pair[kind]
+                    for key in names:
+                        name = group[key]
                         remote = str(PurePosixPath(folder) / name)
                         paths.append(self.download_file(remote, destination / name))
                     return paths
             if monotonic() >= deadline:
-                raise TimeoutError("本体側に今回の画像が2枚揃いませんでした")
+                raise TimeoutError("本体側に今回の画像が揃いませんでした")
             sleep(min(1, max(0, deadline - monotonic())))
 
     def list_files(
@@ -922,10 +1071,14 @@ class WI5000Ctrl:
         timeout: float = 30.0,
         *,
         result: Optional[Dict[str, Any]] = None,
-    ) -> Tuple[Path, Path]:
-        """Mac に自動転送された高さ・コントラスト画像の保存先をこの順で返す。
+        image_names: Optional[List[str]] = None,
+    ) -> Tuple[Path, ...]:
+        """自動転送された画像の保存先を出力設定順で返す。
 
-        result に get_measurement_results の戻り値を渡すと、その回の保存済み画像を返す。
+        image_names は FTP 受信時の画像種別と撮像回。既定は HEIGHT、CONTRAST。
+
+        result に meas または get_measurement_results の戻り値を渡すと、
+        ファイルの存在を確認して保存先を Path のタプルで返す。画像行列は読み込まない。
         省略時は開始済み FTP サーバーの保存通知を使う。WI に転送要求は送らない。
         measurement_number は測定番号。省略時は最初に揃う組を返す。未着なら指定秒数まで待つ。
         """
@@ -936,16 +1089,22 @@ class WI5000Ctrl:
                 and measurement_number != result["measurement_number"]
             ):
                 raise ValueError("測定番号が一致しません。")
-            height = Path(result["height_path"])
-            contrast = Path(result["contrast_path"])
-            for path in (height, contrast):
+            if "image_paths" in result:
+                paths = tuple(Path(p) for p in result["image_paths"].values())
+            else:
+                paths = (Path(result["height_path"]), Path(result["contrast_path"]))
+            for path in paths:
                 if not path.is_file():
                     raise FileNotFoundError(path)
-            self._logger.info(f"WI5000Ctrl.get_images loaded {height}, {contrast}")
-            return height, contrast
+            self._logger.info(f"WI5000Ctrl.get_images loaded {len(paths)} images")
+            return paths
         if self._ftp_server is None:
             raise RuntimeError("Call start_ftp_server() first")
-        return self._ftp_server.get_images(measurement_number, timeout)
+        return self._ftp_server.get_images(
+            measurement_number,
+            timeout,
+            image_names=image_names,
+        )
 
     def stop_ftp_server(self) -> None:
         """PC 側の FTP 受信を終了する。保存済みファイルは残す。"""

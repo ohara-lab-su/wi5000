@@ -1,21 +1,27 @@
 # 測定情報の出力と format.json
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://kengo-nakada.github.io/wi5000/en/format.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://kengo-nakada.github.io/wi5000/ja/format.html)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/format.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/format.html)
 
-[![GitHub](https://img.shields.io/badge/GitHub-kengo--nakada%2Fwi5000-181717?logo=github)](https://github.com/kengo-nakada/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://kengo-nakada.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
 
 ## 受信経路を選ぶ
 
-[example/format.json](https://github.com/kengo-nakada/wi5000/blob/main/example/format.json) は Mac が受け取る列の定義です。`meas()` のたびに読み込みます。WI 本体の出力設定は別に行います。配布例は1行の TCP 出力を待ちます。`fields` が空なので、最初は原文が `result["result_lines"]` に残ります。
+[example/local/format.json](https://github.com/ohara-lab-su/wi5000/blob/main/example/local/format.json) は Mac が受け取る列の定義です。`meas()` のたびに読み込みます。WI 本体の出力設定は別に行います。配布例は1行の TCP 出力を待ちます。`fields` が空なので、最初は原文が `result["result_lines"]` に残ります。
 
 | 必要な測定テキスト | ethernet.enabled | ftp.enabled | result_source |
 |---|---|---|---|
 | TCP のみ | true | false | `"ethernet"` |
 | FTP のみ | false | true | `"ftp"` |
 | 両方 | true | true | 採用する一方を指定 |
-| 画像のみ | false | false | `"ethernet"` のまま。戻り値は None |
+| 画像のみ | false | false | `"ethernet"` のまま。`result["result_source"]` は None |
 
-画像2枚はどの場合も取得します。`ftp.enabled` は測定テキストファイルだけに作用します。WI の［画像出力］、［FTP］、［Ethernet（無手順）］は個別に設定します。
+WI の自動命名で `_IMG_` と最終の `_OK.bmp` または `_NG.bmp` の間に入る項目を、`format.json` の `image_names` に出力順で設定します。既定は `["HEIGHT", "CONTRAST"]` です。撮像回が付く場合は `["HEIGHT_1", "CONTRAST_1", "HEIGHT_2"]` のように実際の表記に合わせます。日時・測定番号・判定が一致する全指定項目を待ちます。不足はタイムアウトとなり、指定漏れがあると後続の画像を取り逃がす場合があります。設定は本体へ送信されません。複数回撮像用の追加トリガーは送りません。
+
+指定した全画像はどの場合も取得します。`ftp.enabled` は測定テキストファイルだけに作用します。WI の［画像出力］、［FTP］、［Ethernet（無手順）］は個別に設定します。
+
+## 画像名と戻り値
+
+`image_names` は空にできません。重複を避け、大文字の `HEIGHT`、`CONTRAST` または各名称に `_数字` を付けた名前を指定します。例として高さ画像だけを送る設定では `"image_names": ["HEIGHT"]` とします。この場合、保存先は `result["image_paths"]["HEIGHT"]`、メモリ上の画像は `last["images"]["HEIGHT"]` です。ここで `last` は `wi.get_last_measurement()` の戻り値です。
 
 ## WI の出力順を転記する
 
@@ -69,4 +75,4 @@ TCP の命令応答と測定行は同じ接続に流れます。`TG` の応答�
 
 FTP は新規ファイルの STOR に対応し、上限は1ファイル16 MiB です。同名上書きと APPE 追記は未対応です。`header: true` は先頭1行を読み飛ばします。列数が合っていても順序違いは検出できないため、原文と `measurement.json` の `output_config` を照合してください。
 
-本体マニュアル 96M16364 の 6-6、6-13、6-14 と [詳しい転記例](https://github.com/kengo-nakada/wi5000/blob/main/example/format.md) を参照してください。
+本体マニュアル 96M16364 の 6-6、6-13、6-14 と [詳しい転記例](https://github.com/ohara-lab-su/wi5000/blob/main/example/local/format.md) を参照してください。

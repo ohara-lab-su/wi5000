@@ -1,8 +1,8 @@
 # Measurement and results
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://kengo-nakada.github.io/wi5000/en/measurement.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://kengo-nakada.github.io/wi5000/ja/measurement.html)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/measurement.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/measurement.html)
 
-[![GitHub](https://img.shields.io/badge/GitHub-kengo--nakada%2Fwi5000-181717?logo=github)](https://github.com/kengo-nakada/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://kengo-nakada.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
 
 ## Run one inspection
 
@@ -14,23 +14,17 @@ from pathlib import Path
 from x_logger import XLogger
 
 from wi5000 import WI5000Ctrl
+from wi5000.config import Config
 
-logger = XLogger(log_level="info", logger_name="wi5000_client")
-wi = WI5000Ctrl(
-    wi_ip="192.168.10.20",
-    receiver_ip="192.168.10.30",
-    receiver_port=2121,
-    receiver_user="wi",
-    receiver_password="",
-    format_file=Path("example/format.json"),
-    logger=logger,
-)
-result = wi.meas(Path("example/results"))
+config = Config("example/config_wi5000.yml")
+logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
+wi = WI5000Ctrl(config=config, logger=logger)
+result = wi.meas(Path("example/local/results"))
 logger.info(f"Inspection passed = {result['result']}")
-height, contrast = wi.get_images(result=result)
+images = wi.get_last_measurement()["images"]
 ```
 
-`meas()` starts the FTP receiver, enters run mode if needed and applies the settings. After trigger acceptance it waits for an image pair with matching timestamp, counter and decision, plus any enabled text outputs. The default shared timeout is 60 seconds.
+`meas()` starts the FTP receiver, enters run mode if needed and applies the settings. After trigger acceptance it waits for an image set with matching timestamp, counter and decision, plus any enabled text outputs. The default shared timeout is 60 seconds.
 
 ## Change inspection settings
 
@@ -38,7 +32,7 @@ This example starts another inspection. Switching programs discards unsaved chan
 
 ```python
 wi.set_meas_defaults(program=(1, 2), condition=1, delay_ms=10)
-result = wi.meas(Path("example/results"), delay_ms=0, limits=[(1, 8087, -0.01, 0.01)])
+result = wi.meas(Path("example/local/results"), delay_ms=0, limits=[(1, 8087, -0.01, 0.01)])
 ```
 
 | Argument | Meaning |
@@ -58,15 +52,31 @@ The head reference distance is 18 mm. The Z range is ±0.7 mm in standard mode a
 |---|---|
 | Did the part pass? | `result["result"]` maps OK in the image names to True and NG to False. Conflicting decisions raise an exception |
 | Is the controller busy now? | `wi.is_busy()` includes exposure or processing, including command processing |
-| What confirmed completion? | `result["completion"]` normally contains `image_pair`. With a connected `cip`, the controller must also be running with both busy signals off, yielding `image_pair_and_idle` |
+| What confirmed completion? | `result["completion"]` is `image_pair` for the default selection and `images` otherwise. With a connected `cip`, the controller must also be running with both busy signals off, adding the suffix `_and_idle` |
 | Where are the values? | `measurements` holds measurements, `judgments` numeric decisions, `hardware` counters and `metadata` timestamps and similar information |
+
+## Retrieve results from the same inspection
+
+The dictionary returned by `meas()` describes the saved inspection. Continue with `wi` and `result` from the example above. The following calls issue no triggers.
+
+```python
+paths = wi.get_images(result=result)
+last = wi.get_last_measurement()
+if last["measurement_number"] != result["measurement_number"]:
+    raise RuntimeError("A newer inspection is available")
+for name, image in last["images"].items():
+    logger.info(f"{name} {image.shape} {image.dtype}")
+    logger.info(f"Saved at {result['image_paths'][name]}")
+```
+
+`last` contains `measurement_number`, `result`, `measurements` and `images`. Another client can replace the latest snapshot by measuring again. To retrieve a specific run over gRPC, pass the timestamped server directory name as `run=`. The measurement number is a controller counter and is separate from the directory name.
 
 ## Reopen a saved inspection
 
-`PYTHONPATH=src python3 example/get_measurement_results.py` reads the latest `example/results/<timestamp>/measurement.json` and both BMPs. It creates `preview.png` if absent. The viewer does not convert pixel values to physical heights.
+`PYTHONPATH=src python3 example/local/get_measurement_results.py` reads the latest `example/local/results/<timestamp>/measurement.json` and checks all BMP paths. The viewer does not convert pixel values to physical heights.
 
-Run `PYTHONPATH=src python3 example/plot.py` for the plot alone. It shows the height and contrast images with the inspection number, decision and any recorded measurements. With Agg, it prints the preview path without opening a window. Existing previews are preserved.
+Both `meas.py` scripts call their local `plot_measurement()` function after measurement. They use `wi.get_last_measurement()` to obtain the last inspection number, decision, measurements and `images`, a dictionary of NumPy arrays keyed by type and capture index. BMPs are decoded at measurement time. No result is available before a measurement, during acquisition, after a failed transfer from the instrument or after restart. Image retrieval uses NumPy and Pillow (`.[images]`). Plotting uses Matplotlib.
 
-If the latest run has no JSON file, the reader does not substitute an older result. Check `run.log` and `example/meas.log` for TG acceptance, transfers and exceptions. An uncertain response does not cause an automatic retry. Calling `meas()` again starts a new inspection.
+If the latest run has no JSON file, the reader does not substitute an older result. Check `run.log` and `example/local/meas.log` for TG acceptance, transfers and exceptions. An uncertain response does not cause an automatic retry. Calling `meas()` again starts a new inspection.
 
 See manual 96M16364, sections 4-3, 4-6, 4-72, 6-3, 6-18, 9-7–9-12, 10-2 and 10-5.

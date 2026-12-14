@@ -1,8 +1,8 @@
 # 測定条件と検査結果
 
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://kengo-nakada.github.io/wi5000/en/measurement.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://kengo-nakada.github.io/wi5000/ja/measurement.html)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/measurement.html) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/measurement.html)
 
-[![GitHub](https://img.shields.io/badge/GitHub-kengo--nakada%2Fwi5000-181717?logo=github)](https://github.com/kengo-nakada/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://kengo-nakada.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
+[![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
 
 ## 1回の検査
 
@@ -14,23 +14,17 @@ from pathlib import Path
 from x_logger import XLogger
 
 from wi5000 import WI5000Ctrl
+from wi5000.config import Config
 
-logger = XLogger(log_level="info", logger_name="wi5000_client")
-wi = WI5000Ctrl(
-    wi_ip="192.168.10.20",
-    receiver_ip="192.168.10.30",
-    receiver_port=2121,
-    receiver_user="wi",
-    receiver_password="",
-    format_file=Path("example/format.json"),
-    logger=logger,
-)
-result = wi.meas(Path("example/results"))
+config = Config("example/config_wi5000.yml")
+logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
+wi = WI5000Ctrl(config=config, logger=logger)
+result = wi.meas(Path("example/local/results"))
 logger.info(f"Inspection passed = {result['result']}")
-height, contrast = wi.get_images(result=result)
+images = wi.get_last_measurement()["images"]
 ```
 
-`meas()` は FTP 受信を準備し、必要なら運転モードへ移行して条件を適用します。トリガー受付後、画像の日時・累積番号・総合判定が一致するペアと、有効な測定テキストを待ちます。既定の待ち時間は合計60秒です。
+`meas()` は FTP 受信を準備し、必要なら運転モードへ移行して条件を適用します。トリガー受付後、画像の日時・累積番号・総合判定が一致する画像群と、有効な測定テキストを待ちます。TG 受付後の待ち時間は既定60秒です。
 
 ## 検査条件を変える場合
 
@@ -38,7 +32,7 @@ height, contrast = wi.get_images(result=result)
 
 ```python
 wi.set_meas_defaults(program=(1, 2), condition=1, delay_ms=10)
-result = wi.meas(Path("example/results"), delay_ms=0, limits=[(1, 8087, -0.01, 0.01)])
+result = wi.meas(Path("example/local/results"), delay_ms=0, limits=[(1, 8087, -0.01, 0.01)])
 ```
 
 | 引数 | 意味 |
@@ -58,15 +52,31 @@ result = wi.meas(Path("example/results"), delay_ms=0, limits=[(1, 8087, -0.01, 0
 |---|---|
 | 検査合否 | `result["result"]` は画像名の OK で True、NG で False。判定矛盾は例外 |
 | 現在の稼働状態 | `wi.is_busy()` は撮像中または処理中。コマンド処理を含む |
-| 完了の根拠 | `result["completion"]` は通常 `image_pair`。接続済み `cip` 指定時は運転中かつ両 BUSY 解除も確認し `image_pair_and_idle` |
+| 完了の根拠 | `result["completion"]` の既定は `image_pair`、その他は `images`。接続済み `cip` 指定時は運転中かつ両 BUSY 解除も確認し末尾に `_and_idle` を追加 |
 | データ | `measurements` は測定値、`judgments` は数値判定、`hardware` は累積値、`metadata` は日時など |
 
-## 保存結果を再表示する
+## 同じ検査の結果を取り出す
 
-`PYTHONPATH=src python3 example/get_measurement_results.py` で最新の `example/results/<実行日時>/measurement.json` と BMP 2枚を読み、`preview.png` がなければ作成します。画素値をそのまま物理的な高さに換算する機能はありません。
+`meas()` の戻り値には保存記録が入ります。下の例は上で作成した `wi` と `result` を使い、追加撮像を行いません。
 
-図だけを表示するには `PYTHONPATH=src python3 example/plot.py` を実行します。高さ画像とコントラスト画像に測定番号、合否、取得済みの測定値を添えます。Agg では画面を開かず、保存先を表示します。既存のプレビューは上書きしません。
+```python
+paths = wi.get_images(result=result)
+last = wi.get_last_measurement()
+if last["measurement_number"] != result["measurement_number"]:
+    raise RuntimeError("A newer inspection is available")
+for name, image in last["images"].items():
+    logger.info(f"{name} {image.shape} {image.dtype}")
+    logger.info(f"Saved at {result['image_paths'][name]}")
+```
 
-最新回に JSON がない場合は以前の結果を代用しません。`run.log` と `example/meas.log` で TG 受付、転送、例外を確認してください。応答不明時に自動再送しません。再度 `meas()` を実行すると別の検査になります。
+`last` には `measurement_number`、`result`、`measurements`、`images` が入ります。別のクライアントが測定すると最新回は変わります。特定の回を確実に再取得するには、装置 PC の日時フォルダー名を `run=` に指定します。測定番号は本体のカウンターで、フォルダー名とは別です。
+
+## 保存記録を読み直す
+
+`PYTHONPATH=src python3 example/local/get_measurement_results.py` で最新の `example/local/results/<実行日時>/measurement.json` を読み、画像パスを確認します。画素値をそのまま物理的な高さに換算する機能はありません。
+
+ローカルと gRPC の両方の `meas.py` は、測定直後に同じフォルダーの `plot_measurement.py` の関数で描画します。 `wi.get_last_measurement()` で直前の測定番号、合否、測定値と `images` を取得します。`images` は画像種別・撮像回をキーとする NumPy 配列の辞書です。測定時に BMP を読み込み、表示時はメモリの行列を使います。未測定、測定中、受信失敗後、再起動後は取得できません。画像取得には NumPy と Pillow（`.[images]`）、描画には Matplotlib が必要です。
+
+最新回に JSON がない場合は以前の結果を代用しません。`run.log` と `example/local/meas.log` で TG 受付、転送、例外を確認してください。応答不明時に自動再送しません。再度 `meas()` を実行すると別の検査になります。
 
 本体マニュアル 96M16364 の 4-3、4-6、4-72、6-3、6-18、9-7～9-12、10-2、10-5 を参照してください。
