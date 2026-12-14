@@ -1,0 +1,27 @@
+# wi5000 user guide v0.0.0
+
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://kengo-nakada.github.io/wi5000/en/) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://kengo-nakada.github.io/wi5000/ja/)
+
+[![GitHub](https://img.shields.io/badge/GitHub-kengo--nakada%2Fwi5000-181717?logo=github)](https://github.com/kengo-nakada/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://kengo-nakada.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
+
+Use Python to run a single KEYENCE WI-5000 inspection and save its decision, measurements and matching images together.
+
+| Task | Where to start |
+|---|---|
+| [Test a connection](setup.md) | Read the mode and clock without triggering a capture |
+| [Run an inspection](measurement.md) | Choose settings and read the decision from `result["result"]` |
+| [Map output columns](format.md) | Copy the FTP and Ethernet column orders into `format.json` separately |
+| [Choose an API](api.md) | Distinguish a complete measurement, a trigger request and offline retrieval |
+
+**Check the trigger settings on the controller before first use.** The current version has been tested with simulated communications. Verify the signal layout, file format and inspection settings on your instrument.
+
+```{toctree}
+:maxdepth: 2
+
+setup
+measurement
+format
+api
+```
+
+[Examples](https://github.com/kengo-nakada/wi5000/tree/main/example) · [Changelog](https://github.com/kengo-nakada/wi5000/blob/main/CHANGELOG.md)

@@ -22,8 +22,12 @@ class WI5000FTPClient:
         timeout: float = 30.0,
         encoding: str = "cp932",
         logger: Optional[Any] = None,
+        log_level: Optional[str] = None,
     ):
         if logger is None:
+            if log_level is None:
+                log_level = "INFO"
+            logging.basicConfig(level=log_level.upper())
             logger = logging.getLogger(__name__)
         self._logger = logger
         self._host = host
@@ -37,7 +41,9 @@ class WI5000FTPClient:
 
     def connect(self, user: str = "anonymous", password: str = "") -> None:
         """本体にログインする。匿名アクセスには本体側の許可が必要。"""
-        self._logger.info(f"Connecting to FTP {self._host}:{self._port}")
+        self._logger.info(
+            f"== WI5000FTPClient.connect(host={self._host}, port={self._port})"
+        )
         if self._ftp is not None:
             raise RuntimeError("Already connected")
         ftp = FTP(encoding=self._encoding)
@@ -51,20 +57,21 @@ class WI5000FTPClient:
             ftp.login(user, password)
         except all_errors + (ValueError,) as exc:
             ftp.close()
-            self._logger.error(f"FTP connection failed: {exc}")
+            # ログインの応答本文には認証情報が含まれる場合がある。
+            self._logger.error(f"WI5000FTPClient.connect failed: {type(exc).__name__}")
             raise
         self._ftp = ftp
         self._logger.info("FTP connected")
 
     def list_files(self, directory: str = "") -> List[str]:
         """指定先の名前一覧を返す。省略時はログイン先。フォルダー名も含む。"""
-        self._logger.info(f"Listing FTP directory {directory!r}")
+        self._logger.info(f"== WI5000FTPClient.list_files(directory={directory!r})")
         if self._ftp is None:
             raise RuntimeError("Call connect() first")
         try:
             return self._ftp.nlst(directory)
         except all_errors + (ValueError,) as exc:
-            self._logger.error(f"FTP listing failed: {exc}")
+            self._logger.error(f"WI5000FTPClient.list_files failed: {exc}")
             self.close()
             raise
 
@@ -77,7 +84,9 @@ class WI5000FTPClient:
 
         保存先の親フォルダーは既存のものを指定する。同名ファイルは上書きしない。
         """
-        self._logger.info(f"Downloading {remote_path!r} to {save_path}")
+        self._logger.info(
+            f"== WI5000FTPClient.download_file(remote_path={remote_path!r}, save_path={save_path})"
+        )
         if self._ftp is None:
             raise RuntimeError("Call connect() first")
         path = Path(save_path)
@@ -88,7 +97,7 @@ class WI5000FTPClient:
             finally:
                 output.close()
         except Exception as exc:
-            self._logger.error(f"FTP download failed: {exc}")
+            self._logger.error(f"WI5000FTPClient.download_file failed: {exc}")
             self.close()
             path.unlink(missing_ok=True)
             raise
@@ -97,8 +106,8 @@ class WI5000FTPClient:
 
     def close(self) -> None:
         """本体への FTP 接続を閉じる。"""
+        self._logger.info("== WI5000FTPClient.close()")
         if self._ftp is not None:
-            self._logger.info("Closing FTP connection")
             ftp = self._ftp
             self._ftp = None
             ftp.close()

@@ -6,6 +6,13 @@
 
 3本のサンプルの呼び出しをモックで確認。meas() はローカルの模擬通信で検証。設定モードからの R0 と TG 各1回を模擬通信5件で確認。is_busy() は模擬信号16通りで確認。Python 3.12.11 の is_busy.py は pycomm3 未導入で接続前に停止。現行版の実機動作は未確認。数値出力項目の選定は保留中。
 
+## 検査合否と測定条件
+
+- `meas()` と `get_measurement_results()` の戻り値の `result["result"]` は画像ペアの総合判定（OK=True、NG=False）。旧記録の verdict を読込時に変換する。採用したテキストの judgments.overall（0=OK、1=NG）が画像と異なる場合は例外。未取得を NG にしない。
+- [設定と戻り値一覧](example/example_README.md) を参照。program、condition、delay_ms、limits は meas 引数、set_meas_defaults の既定値、本体現行値の順。検査設定の切替は未保存の変更を破棄する。ツールの公差は数値の下限・上限を DR で読み、変更時だけ DW 後に再照合する。途中失敗時の復元はない。
+- 96M16364 の 3-2～3-5、4-3、4-6、4-72、6-3、6-18、9-7～9-12、10-2、10-5 を参照。ヘッド型式、実距離、領域、ツール番号、単位、公差は実機未確認。設置距離を基準距離 18 mm と仮定しない。
+- ローカル模擬通信5件で設定切替、実行条件、遅延 0 の優先、公差変更と読戻し、合否の保存を検証。模擬応答で画像とテキストの判定矛盾、読戻し不一致時の TG 抑止、旧記録の変換を確認。実機への書き込みは未検証。
+
 ## 次に取り組む課題
 
 最優先は、測定可能・撮像中・処理中・終了を区別する状態監視。現在の実装と不足分を以下に示す。
@@ -58,10 +65,26 @@
 
 - [WI5000Ctrl](src/wi5000/wi5000_ctrl.py) が [WI5000Driver](src/wi5000/wi5000_driver.py)、[WI5000FTPClient](src/wi5000/wi5000_ftp_client.py)、[WI5000FTPServer](src/wi5000/wi5000_ftp_server.py) を保持して委譲する。本体のエラー応答は [WI5000Error](src/wi5000/wi5000_error.py)。
 
+[plot.py](example/plot.py) は結果表示用の補助モジュール。単独実行でも最新の保存記録を開く。Python 3.12.11 と Matplotlib の Agg で、既存の高さ・コントラスト BMP、測定番号、合否を含む preview.png の生成を確認。GUI ウィンドウは未確認。
+
+## 操作ログ
+
+3本のサンプルは xlogger-py 0.3.0 の XLogger を起動時に1個、INFO で生成し、画面と各スクリプトに対応する example/*.log に追記する。Python 3.12.11 で import を確認。今回のシェルの Python 3.15 には未導入。WI5000Ctrl の logger を Driver、FTPClient、FTPServer、Format に渡す。COBOTTA の例に合わせ各メソッドで self._logger を直接呼び、クラス名・メソッド名と主要な処理結果、通信エラーを記録する。状態照会の詳細は起動側で log_level="debug" を指定する。plot.py の単独実行は画面出力。保存結果の読込は wi.get_measurement_results(save_dir) を使う。partial による差し替えを廃止し、インスタンスメソッドに統一した。既存の測定別 run.log は維持する。
+
+XLogger の実ファイル出力を一時ディレクトリで検証。ローカルの模擬通信5件でトリガー、画像保存、結果照合、失敗時の記録を確認した。FTP クライアントの認証エラー、状態照会、保存結果の再読込は模擬応答で検証。実機接続なし。
+
 ## 結果の受信
+
+[format.json の記述手順](example/format.md) は FTP と Ethernet の出力一覧を別々に転記する例を掲載。掲載した列、数値、ファイル名は説明用で、実機の確定設定ではない。
 
 WI5000Driver は TCP のコマンド応答と可変長の測定行を終端で区切り、測定行を画像の番号と照合する。EtherNet/IP の状態信号もこのクラスが読み取る。WI5000FTPServer は STOR 完了後に対象ファイルを選び、採用する場合は内容を読み取って照合する。両者は列順、型変換、番号照合に [WI5000Format](src/wi5000/wi5000_format.py) を使う。列未設定なら原文のみを保持する。WI5000Ctrl は設定に従って各受信処理を呼び、採用元の値を保存する。保存済み結果は再解釈しない。
 ローカルの模擬通信で2経路の切替、分割受信、次のコマンド、タイムアウト時の切断を確認。実機の結果出力書式、ファイル命名、ヘッダー、追記の有無は未確認。現状は1測定1行の区切り付きテキスト、FTP は単独のファイル転送を想定する。
+
+## 日英ドキュメント
+
+[README 日本語](README.ja.md)・[英語](README.md)、[変更履歴 日本語](CHANGELOG.ja.md)・[英語](CHANGELOG.md) を用意。対象版は v0.0.0。配布設定はルートの pyproject.toml（wi5000 0.0.0、Python 3.9 以上）。基本機能の外部依存なし。status は pycomm3、examples は pycomm3・xlogger-py・matplotlib を含む。[日本語ガイド](docs/ja/index.md) と [英語ガイド](docs/en/index.md) には接続、測定条件と合否、受信書式、WI5000Ctrl の公開操作40件を収録した。
+
+el-dev01.local の Python 3.12.11、Sphinx 9.1.0、MyST-Parser 5.0.0、sphinx-rtd-theme 3.1.0 でリポジトリ直下から `bash docs/build.sh` を実行する。出力は `docs/_build/html/`。ルートは英語、en と ja を個別生成する。3ビルドとも警告なし。ローカルの言語切替、内部リンク、メソッド一覧、例の構文と列変換を検証した。公開先の想定はローカル origin に基づく `https://kengo-nakada.github.io/wi5000/`。公開設定・デプロイ・外部リンクの到達性は未確認。
 
 ## 原資料
 

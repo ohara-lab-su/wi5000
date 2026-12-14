@@ -1,6 +1,7 @@
 """WI の測定結果の列順・型と測定番号の照合。"""
 
 import csv
+import logging
 from math import isfinite
 from typing import Any, Dict, Optional
 
@@ -8,7 +9,19 @@ from typing import Any, Dict, Optional
 class WI5000Format:
     """無手順と FTP に共通する1行分の列定義。通信とファイル操作は行わない。"""
 
-    def __init__(self, spec: Dict[str, Any]):
+    def __init__(
+        self,
+        spec: Dict[str, Any],
+        *,
+        logger: Optional[Any] = None,
+        log_level: Optional[str] = None,
+    ):
+        if logger is None:
+            if log_level is None:
+                log_level = "INFO"
+            logging.basicConfig(level=log_level.upper())
+            logger = logging.getLogger(__name__)
+        self._logger = logger
         fields = spec.setdefault("fields", [])
         if not isinstance(fields, list) or not all(isinstance(f, str) for f in fields):
             raise ValueError("Invalid result fields")
@@ -33,6 +46,7 @@ class WI5000Format:
 
     def parse(self, line: str, number: int) -> Optional[Dict[str, Any]]:
         """1行を分類する。他の測定番号なら None、列ずれや不正値なら例外を返す。"""
+        self._logger.debug(f"== WI5000Format.parse(number={number})")
         fields = self.fields
         if not line.strip():
             raise ValueError("Empty measurement record")
