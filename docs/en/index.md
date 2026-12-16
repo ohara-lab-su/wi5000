@@ -1,4 +1,4 @@
-# wi5000 user guide v0.2.0
+# wi5000 user guide v0.2.1
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/)
 
@@ -15,7 +15,14 @@ Use Python to run a single KEYENCE WI-5000 inspection and save its decision, mea
 
 **Check the trigger settings on the controller before first use.** Verify the signal layout, file format and inspection settings on your instrument.
 
-## Using v0.2.0
+## Configure outputs in v0.2.1
+
+The [format guide](format.md) explains two naming rules. Choose text column
+names in `fields` in WI output order. For `image_names`, copy identifiers such
+as `HEIGHT` and `CONTRAST` from automatic WI filenames. The example receives
+two images and one text record per inspection and maps 12 columns to seven items.
+
+## Measure and retrieve results
 
 Direct connection examples live in `example/local/` and synchronous gRPC examples in `example/`. For remote control, start `python3 example/run_server.py` on the instrument PC. Configure endpoints in `example/config_wi5000.yml` and image names and record columns in `example/local/format.json`.
 

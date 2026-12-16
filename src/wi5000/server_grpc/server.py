@@ -55,7 +55,9 @@ class WI5000GrpcServer(WI5000Ctrl):
                 cip=cip,
                 remote_dir=remote_dir,
             )
+            # 測定 RPC は保存完了まで待つ。別の RPC からは同じ制御インスタンスの状態を読める。
             result = future.result()
+            # 転送開始までに次の測定が終わっても、この回を取得できるよう保存先を特定する。
             run = Path(next(iter(result["image_paths"].values()))).parent.name
             self._logger.info(
                 f"WI5000GrpcServer.meas saved run={run}, "

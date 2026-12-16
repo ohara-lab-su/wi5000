@@ -108,6 +108,7 @@ class WI5000Driver:
         if sock is None:
             raise RuntimeError("Call connect() first")
         while True:
+            # TCP の受信単位と行境界は一致しない。終端までを1行とし、後続のバイトは残す。
             end = self._buffer.find(self._delimiter)
             if end >= 0:
                 line = bytes(self._buffer[:end])
@@ -131,6 +132,7 @@ class WI5000Driver:
             sock.settimeout(self._timeout)
             self._logger.debug(f"WI5000Driver._command send {command.decode()}")
             sock.sendall(request.encode("ascii") + self._delimiter)
+            # 測定行が応答より先に届いても、コマンドの待ち時間は送信時から数える。
             deadline = monotonic() + self._timeout
             while True:
                 line = self._receive(deadline)
@@ -190,6 +192,7 @@ class WI5000Driver:
         previous = sock.gettimeout()
         deadline = monotonic() + self._timeout
         try:
+            # 出力の有無が不明でも、今読める分を回収したら元のタイムアウトに戻す。
             sock.setblocking(False)
             while True:
                 try:
@@ -209,6 +212,7 @@ class WI5000Driver:
             self._results.append(self._receive(monotonic()))
         lines = [line.decode("cp932", errors="replace") for line in self._results]
         self._results.clear()
+        # 受信途中の行だけを期限まで補う。行の先頭すら届いていなければ待たない。
         if finish_by is not None and self._buffer:
             remaining = finish_by - monotonic()
             if remaining <= 0:
@@ -265,6 +269,7 @@ class WI5000Driver:
                     other.append(line)
                 else:
                     matches.append((line, values))
+            # 測定番号の列がない場合もあるため、候補が複数なら到着順で決めない。
             if len(matches) > 1:
                 raise ValueError("Ambiguous Ethernet results for one trigger")
             if matches:
@@ -506,6 +511,7 @@ class WI5000Driver:
             raise RuntimeError(
                 "状態不明。EtherNet/IP の読取りには pycomm3 が必要です。"
             )
+        # 無手順の制御ソケットとは別に、この照会で開いた EtherNet/IP 接続だけを閉じる。
         connection = CIPDriver(self._address[0])
         try:
             if not connection.open():

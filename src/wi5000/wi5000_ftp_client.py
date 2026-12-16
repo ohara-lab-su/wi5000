@@ -90,6 +90,7 @@ class WI5000FTPClient:
         if self._ftp is None:
             raise RuntimeError("Call connect() first")
         path = Path(save_path)
+        # 既存ファイルを保護するため、新規作成に成功した場合だけ失敗時の削除対象にする。
         output = path.open("xb")
         try:
             try:

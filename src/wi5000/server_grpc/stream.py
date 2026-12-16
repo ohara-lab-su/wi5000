@@ -35,6 +35,7 @@ class WI5000ResultStream:
             result = self._ctrl.get_last_measurement()
             images = result.pop("images")
             number = result["measurement_number"]
+            # 受信側が画像の順序と過不足を検証できるよう、画素を送る前に全画像名を通知する。
             result["image_names"] = list(images)
             self._logger.info(
                 f"Sending measurement={number}, passed={result['result']}, images={len(images)}",
@@ -105,6 +106,7 @@ class WI5000ResultStream:
                 self._logger.info(
                     f"Sending file={path.name!r}, folder={folder}, bytes={size}"
                 )
+                # ファイルごとのバイト数を先に送り、受信側で分割データの境界を判別できるようにする。
                 yield {"name": path.name, "size": size}
                 source = path.open("rb")
                 try:

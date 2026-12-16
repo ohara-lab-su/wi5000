@@ -117,6 +117,7 @@ class WI5000GrpcClient(GrpcClient):
         root.mkdir(parents=True, exist_ok=True)
         if cip is not None:
             cip = True
+        # 装置 PC には測定条件だけを送り、利用 PC の保存先は転送時に使う。
         run = self._raw_meas(
             cip=cip,
             condition=condition,
@@ -166,6 +167,7 @@ class WI5000GrpcClient(GrpcClient):
                     or any(type(n) is not int or n <= 0 for n in shape)
                 ):
                     raise ValueError(f"Invalid image format: {name}")
+                # 検証済みの uint8 は1要素1バイト。形状から今回の画像の終端を求める。
                 size = prod(shape)
                 data = bytearray()
                 while len(data) < size:
@@ -307,6 +309,7 @@ class WI5000GrpcClient(GrpcClient):
         folder = root / run
         root.mkdir(parents=True, exist_ok=True)
         self._logger.info(f"Receiving measurement {run} in {root}")
+        # 不完全な転送を最新の測定記録として公開しないよう、検証までは一時領域に置く。
         staging = TemporaryDirectory(dir=root)
         try:
             pending = Path(staging.name) / run
@@ -321,6 +324,7 @@ class WI5000GrpcClient(GrpcClient):
                 and not (pending / Path(result["ftp_file"]).name).is_file()
             ):
                 raise ValueError("Missing FTP record")
+            # 装置 PC や一時領域のパスを残さず、利用 PC で確定する保存先を記録する。
             result.update(
                 WI5000Ctrl._image_paths(
                     list(result["image_paths"]),

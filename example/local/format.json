@@ -4,14 +4,13 @@
   "ethernet": {
     "enabled": true,
     "fields": [
-      "hardware.total_measurements",
-      "hardware.total_ok",
-      "hardware.total_ng",
-      "metadata.measurement_time_ms",
-      "metadata.trigger_interval_ms",
-      "metadata.datetime",
-      "metadata.condition",
-      "judgments.overall"
+      "累積測定回数",
+      "累積OK回数",
+      "累積NG回数",
+      "測定時間",
+      "トリガー間隔",
+      "日時",
+      "実行条件No."
     ],
     "separator": ","
   },

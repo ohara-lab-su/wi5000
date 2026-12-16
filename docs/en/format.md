@@ -7,10 +7,7 @@
 ## Select the receiving paths
 
 [example/local/format.json](https://github.com/ohara-lab-su/wi5000/blob/main/example/local/format.json) describes the columns received by the Mac. Each `meas()` call reloads it. Configure the controller separately.
-The example reads one comma-separated TCP record with eight columns in order, measurement
-count, OK count, NG count, measurement time, trigger interval, date and time,
-execution condition number and overall judgment. It checks the count and
-judgment against the image names and keeps the raw line in `result["result_lines"]`.
+The example receives text over TCP and images over FTP.
 
 | Required text | ethernet.enabled | ftp.enabled | result_source |
 |---|---|---|---|
@@ -19,29 +16,100 @@ judgment against the image names and keeps the raw line in `result["result_lines
 | Both | true | true | Choose either source |
 | Images only | false | false | Leave `"ethernet"` in the file. The returned source is None |
 
-In `format.json`, set `image_names` to the labels between `_IMG_` and the final `_OK.bmp` or `_NG.bmp` in the automatic filenames, in output order. The default is `["HEIGHT", "CONTRAST"]`. Match the actual capture suffixes, for example `["HEIGHT_1", "CONTRAST_1", "HEIGHT_2"]`. All configured labels must arrive with a common timestamp, counter and decision. Missing outputs time out. Omitting labels can lose later arrivals. This setting does not configure the instrument or issue extra triggers.
-
 All cases require all configured images. `ftp.enabled` controls measurement text files only. The WI has independent settings for image output, FTP results and Ethernet records.
 
-**Check the actual field count in the raw record.** The example treats the
-timestamp as one field and includes no tool measurements. This record from
-a WI controller contains 12 fields.
+## Copy `image_names` from WI filenames
 
-```text
-0000000062,0000000000,0000000062,0000015.6,0000532.0,26,12,16,17,41,50,00
+**Each entry in `image_names` must match a WI image identifier.** Enable
+automatic naming under Display/Output Settings → Image Output. Copy the part
+between `_IMG_` and the final `_OK.bmp` or `_NG.bmp` into
+`format.json` in uppercase.
+
+| Filename sent by the WI | Entry in `image_names` |
+|---|---|
+| `261216_190227_0000000069_IMG_HEIGHT_NG.bmp` | `HEIGHT` |
+| `261216_190227_0000000069_IMG_CONTRAST_NG.bmp` | `CONTRAST` |
+
+For these two images, use the default setting.
+
+```json
+{ "image_names": ["HEIGHT", "CONTRAST"] }
 ```
 
-Fields 6–11 appear to be timestamp components. Check the controller output
-list to identify the final `00`. With the eight-field example, the raw line
-and `parse_error` are saved and `measurements` stays empty. For raw text only,
-keep `ethernet.enabled` set to `true` and set `ethernet.fields` to `[]`.
-Once you confirm the layout, assign one key per field. For a six-field
-timestamp, use keys such as `metadata.year`, `metadata.month`, `metadata.day`,
-`metadata.hour`, `metadata.minute` and `metadata.second`.
+Include any capture suffix exactly as written, such as `HEIGHT_1`. An empty
+list, duplicates, aliases such as `"surface"` and lowercase names such as
+`"height"` raise `ValueError`. Text columns in `fields` can have custom names.
 
-## Image names and returned data
+The list length determines how many images Python waits for. It leaves the WI
+capture count unchanged. Each `meas()` call sends a single trigger.
 
-Supply a nonempty list of unique labels in `image_names`. Use uppercase `HEIGHT` or `CONTRAST`, optionally followed by an underscore and digits. For a controller sending only a height image, set `"image_names": ["HEIGHT"]`. Read the saved path from `result["image_paths"]["HEIGHT"]` and the image array from `last["images"]["HEIGHT"]`, where `last` is the return value of `wi.get_last_measurement()`.
+### When the image set is complete
+
+List every image the WI sends for one inspection. The FTP receiver groups
+files by timestamp, measurement number and overall judgment. `get_images()`
+returns paths in list order regardless of arrival order.
+
+- A missing image causes a timeout.
+- An unexpected or duplicate image for the inspection raises `ValueError`
+  while the receiver is waiting. Once the listed images arrive, later files
+  are excluded from that result.
+- Preserve all digits of the capture suffix. `HEIGHT_1` and `HEIGHT_01` are
+  distinct. Multiple captures require additional triggers outside `meas()`.
+
+After measurement, use the same key for the saved path and the image array.
+
+```python
+count = len(result["image_paths"])
+height_path = result["image_paths"]["HEIGHT"]
+last = wi.get_last_measurement()
+height = last["images"]["HEIGHT"]
+```
+
+## List names in controller output order
+
+Copy enabled items from top to bottom into `ethernet.fields` for TCP or
+`ftp.fields` for FTP text. Move or insert a name at the corresponding position.
+No column numbers are needed. Python reads this configuration locally.
+
+The example defines the following `fields` inside `ethernet`.
+
+```json
+{
+  "fields": [
+    "累積測定回数",
+    "累積OK回数",
+    "累積NG回数",
+    "測定時間",
+    "トリガー間隔",
+    "日時",
+    "実行条件No."
+  ]
+}
+```
+
+The seven items in inspection 69 arrived as twelve columns.
+
+```text
+0000000069,0000000000,0000000069,0000015.3,0000532.0,26,12,16,19,02,27,00
+```
+
+The three cumulative counts are hardware parameters. Read their integer
+values from `result["hardware"]` using `total_measurements`, `total_ok` and
+`total_ng`. Only tool values belong in `measurements`.
+
+- `result["fields"]["累積測定回数"]` preserves `"0000000069"`. The integer counter is
+  `result["hardware"]["total_measurements"]`. The image number is
+  `result["measurement_number"]`.
+- Enter `日時` once for a timestamp in one field or six two-digit fields.
+  Here `result["fields"]["日時"]` is `"261216190227"`.
+- The final `00` matches the active condition, so the example uses
+  `実行条件No.`. Add `総合判定` at its actual position only if enabled on the WI.
+
+Choose your own names, too. For `["累積測定回数", "left_height", null, "right_height"]`,
+read column two as `result["fields"]["left_height"]`. The third column is skipped.
+Remove the entry entirely if the WI stops sending that column. Names must be
+unique. Values in `fields` are strings. Use the existing `measurements.mean_h`
+notation for numeric tool values. Changes apply to the next inspection.
 
 ## Copy the WI column order
 
@@ -85,7 +153,7 @@ This example assumes FTP sends `0000000126,+0.025,0000018.5,0` and TCP sends `00
 | `result["judgments"]["overall"]` | 0 means OK and 1 means NG. A conflict with the image decision raises an exception |
 | `result["result"]` | True if the image set also says OK |
 
-Use unique `group.key` names. Include `hardware.total_measurements` to select one matching row from a multi-record file. Multiple matches raise an error.
+Include `累積測定回数` or `hardware.total_measurements` to select one matching row from a multi-record file. Multiple matches raise an error.
 
 ## Missing data or unexpected values
 

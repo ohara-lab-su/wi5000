@@ -4,6 +4,23 @@
 
 [![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
 
+## v0.2.1
+
+### 追加
+
+- `format.json` の `ethernet.fields` と `ftp.fields` に、本体の項目名や任意の列名を
+  出力順に指定できます。`null` は1列を読み飛ばします。従来の分類付きキーも使えます。
+- `meas()` は採用した経路の各列を `result["fields"]` に文字列で保存します。
+  直結と gRPC の測定例・保存記録の読込例は、測定番号と項目名ごとの値を表示します。
+
+### 変更
+
+- `日時` が年・月・日・時・分・秒の6列で届く場合も、1項目として読み取れます。
+  配布例は7項目で12列を読み取り、累積測定回数・累積OK回数・累積NG回数を
+  `hardware` に整数で格納します。総合判定を出力する場合は、その位置に `総合判定` を追加してください。
+- [受信書式](docs/ja/format.md) に、WI の自動命名から `image_names` に転記する部分と
+  画像が揃う条件を明記しました。画像名には任意の別名を使えません。
+
 ## v0.2.0
 
 ### 追加

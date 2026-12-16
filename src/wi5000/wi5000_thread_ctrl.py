@@ -70,10 +70,14 @@ class WI5000ThreadCtrl:
     ) -> Future[Dict[str, Any]]:
         """同期版と同じ条件で測定を投入し、直ちに Future を返す。
 
+        format.json の image_names は WI5000Ctrl.meas と同じく、WI の自動命名に
+        含まれる大文字の HEIGHT、CONTRAST と撮像回の接尾辞を使う。任意名は使えない。
+        既定は ["HEIGHT", "CONTRAST"] の2枚で、画像数を増やしても TG は1回だけ送る。
         timeout は TG 受付後の秒数。結果と例外は future.result() で受け取る。
         先行測定の画像保存中を含め、重複要求は待ち行列に入れず拒否する。
         """
         self._logger.info(f"== WI5000ThreadCtrl.meas(save_dir={save_dir})")
+        # 受付判定と投入を一緒に保護する。結果受信後も画像保存中は次の測定を受け付けない。
         with self._lock:
             if self._future is not None and not self._future.done():
                 self._logger.warning(
@@ -81,6 +85,7 @@ class WI5000ThreadCtrl:
                 )
                 raise RuntimeError("Measurement already in progress")
             if limits is not None:
+                # 呼び出し側が投入後にリストを書き換えても、今回の判定条件は変えない。
                 limits = list(limits)
             # ワーカーを再利用しても、ログの転送先は呼び出しごとに引き継ぐ。
             self._future = self._pool.submit(
@@ -100,6 +105,7 @@ class WI5000ThreadCtrl:
     def is_busy(self) -> bool:
         """TG 受付後の結果待ちを返す。保存までの完了は future.done() で確認する。"""
         self._logger.debug("== WI5000ThreadCtrl.is_busy()")
+        # 測定ワーカーに照会を並べると測定終了まで応答できないため、呼び出し元で直接読む。
         return self._ctrl.is_busy()
 
     def shutdown(self) -> None:
@@ -143,6 +149,9 @@ if __name__ == "__main__":
         wi.close()
 
     logger.info(f"Inspection passed = {result['result']}")
+    logger.info(f"Measurement number = {result['measurement_number']}")
+    for key, value in result.get("fields", {}).items():
+        logger.info(f"{key} = {value}")
     if result["measurements"]:
         logger.info(f"Measurements = {result['measurements']}")
     for line in result["result_lines"]:

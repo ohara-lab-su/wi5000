@@ -61,6 +61,22 @@ finally:
 | 完了の根拠 | `result["completion"]` の既定は `image_pair`、その他は `images`。接続済み `cip` 指定時は運転中かつ両 BUSY 解除も確認し末尾に `_and_idle` を追加 |
 | データ | `measurements` は測定値、`judgments` は数値判定、`hardware` は累積値、`metadata` は日時など |
 
+## 設定した列名で値を読む
+
+`meas()` が返す `result["fields"]` には、[受信書式](format.md) で指定した名前と
+文字列が入ります。配布例で測定ツールの値を出力していない場合、`measurements` は空でも、
+本体の累積値は `hardware`、日時は `metadata` から取得できます。
+
+```python
+for name, value in result.get("fields", {}).items():
+    logger.info(f"{name} = {value}")
+if result.get("parse_error"):
+    logger.warning(f"{result['parse_error']} {result['result_lines']}")
+```
+
+`get_measurement_results()` は保存時の記録を読みます。`format.json` を変更しても、
+過去の記録に `fields` は追加されません。
+
 ## 測定中の状態照会
 
 `is_busy()` は同じインスタンスの `meas()` が TG の受付後に結果を待つ間だけ

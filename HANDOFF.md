@@ -4,9 +4,9 @@
 
 ## 現在の到達点
 
-v0.2.0 のリリース準備。比較元は v0.1.0 タグ（c51b96f）。
-v0.1.1 の文書変更履歴は保持。タグ作成・公開は未実施。
-通常のインストールに pycomm3、PyYAML、xlogger-py を含めた。
+v0.2.1 のリリース準備。比較元は v0.2.0 タグ（3c0b4bb）。
+日英の変更履歴は v0.2.0 以前を保持。v0.2.1 のタグ作成・公開は未実施。
+依存関係は v0.2.0 と同じ。
 
 無手順操作は WI5000Ctrl が初回に自動接続し、測定後も同じ接続を再利用する。
 通信断を検出しても命令は再送せず、次の操作で再接続する。
@@ -138,18 +138,15 @@ XLogger の実ファイル出力を一時ディレクトリで検証。ローカ
 
 ## 結果の受信
 
-12 月 16 日に利用者が［Ethernet（無手順）］の出力項目を追加した。
-[format.json](example/local/format.json) は測定回数、OK 回数、NG 回数、測定時間、
-トリガー間隔、日時、実行条件 No.、総合判定の順で1行8列を想定する。
-[列の対応表](example/local/format.md) を参照。FTP は画像2枚のみ。
-測定番号 61 では画像2枚（NG）を保存し、TCP の1行を12列に分割した。
-修正前のため原文は残っておらず、列順と追加の4列の意味は未確認。
-現在は列数・CSV・型の不一致時に受信原文と理由を表示する。採用した行は
-measurement.json の result_lines と parse_error に記録し、画像名の判定を使う。
-測定番号62の保存結果で、12列の原文と8列設定との不一致理由を確認した。
-日時に相当する部分は `26,12,16,17,41,50` の6列とみられる。設定の8列は推定で変更しない。
-直結・gRPC の meas.py と get_measurement_results.py は result_lines の各行を
-そのまま表示し、空の measurements は表示しない。表示変更後の実機測定は未実施。
+v0.2.1 の変更。利用者提示の測定68・69は Ethernet で12列、FTP で画像2枚。
+[format.json](example/local/format.json) は本体のシステム変数7項目を出力順に記述する。
+先頭3項目は「累積測定回数」「累積OK回数」「累積NG回数」。本体の管理値として
+hardware に整数で格納し、ツール測定値の measurements には入れない。
+6～11列は画像名の日時と一致し、末尾の00は条件0と一致するため実行条件No.として扱う。
+総合判定の出力は未確認。画像名の NG を使用する。保存済み原文を新しい定義で解析し、
+両方の累積番号、日時、実行条件を照合した。保存済み JSON は変更せず再測定もしていない。
+新しい測定では result["fields"] に設定名ごとの文字列を保存する。
+[項目とキーの対応](example/local/format.md) を参照。変更後の実機受信と FTP テキストは未確認。
 
 12 月 16 日の修正前のローカル測定で、SD1 No.440、条件 0 の測定番号 58・59 は
 いずれも TG 受付後に HEIGHT と CONTRAST（NG）を保存した。
@@ -174,7 +171,7 @@ Ethernet 有効で保存まで完了した。12 月 16 日の受信順変更後�
 
 ## 日英ドキュメント
 
-[README 日本語](README.ja.md)・[英語](README.md)、[変更履歴 日本語](CHANGELOG.ja.md)・[英語](CHANGELOG.md) を用意。対象版は v0.2.0。配布設定はルートの pyproject.toml（wi5000 0.2.0、Python 3.9 以上）。
+[README 日本語](README.ja.md)・[英語](README.md)、[変更履歴 日本語](CHANGELOG.ja.md)・[英語](CHANGELOG.md) を用意。対象版は v0.2.1。配布設定はルートの pyproject.toml（wi5000 0.2.1、Python 3.9 以上）。
 config と status は既存の指定との互換性のために残す。images は NumPy・Pillow、
 grpc はさらに grpc-frame、examples はさらに Matplotlib を導入する。
 [日本語ガイド](docs/ja/index.md) と [英語ガイド](docs/en/index.md) には接続、測定条件と合否、受信書式、WI5000Ctrl の公開操作41件を収録した。
