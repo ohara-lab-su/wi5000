@@ -6,7 +6,10 @@
 
 ## 受信経路を選ぶ
 
-[example/local/format.json](https://github.com/ohara-lab-su/wi5000/blob/main/example/local/format.json) は Mac が受け取る列の定義です。`meas()` のたびに読み込みます。WI 本体の出力設定は別に行います。配布例は1行の TCP 出力を待ちます。`fields` が空なので、最初は原文が `result["result_lines"]` に残ります。
+[example/local/format.json](https://github.com/ohara-lab-su/wi5000/blob/main/example/local/format.json) は Mac が受け取る列の定義です。`meas()` のたびに読み込みます。WI 本体の出力設定は別に行います。
+配布例はカンマ区切りの TCP 測定行を1行受信します。列順は測定回数、OK 回数、NG 回数、
+測定時間、トリガー間隔、日時、実行条件 No.、総合判定です。
+測定回数と総合判定を画像名と照合し、原文も `result["result_lines"]` に保存します。
 
 | 必要な測定テキスト | ethernet.enabled | ftp.enabled | result_source |
 |---|---|---|---|
@@ -18,6 +21,20 @@
 WI の自動命名で `_IMG_` と最終の `_OK.bmp` または `_NG.bmp` の間に入る項目を、`format.json` の `image_names` に出力順で設定します。既定は `["HEIGHT", "CONTRAST"]` です。撮像回が付く場合は `["HEIGHT_1", "CONTRAST_1", "HEIGHT_2"]` のように実際の表記に合わせます。日時・測定番号・判定が一致する全指定項目を待ちます。不足はタイムアウトとなり、指定漏れがあると後続の画像を取り逃がす場合があります。設定は本体へ送信されません。複数回撮像用の追加トリガーは送りません。
 
 指定した全画像はどの場合も取得します。`ftp.enabled` は測定テキストファイルだけに作用します。WI の［画像出力］、［FTP］、［Ethernet（無手順）］は個別に設定します。
+
+**列数は受信原文で確認してください。** 配布例では日時を1列として扱い、
+ツール測定値は含めていません。実機で受信した次の行は12列です。
+
+```text
+0000000062,0000000000,0000000062,0000015.6,0000532.0,26,12,16,17,41,50,00
+```
+
+6～11列目は日時の各成分と考えられます。末尾の `00` がどの項目かは
+本体の出力一覧と照合してください。8列設定では原文と `parse_error` を保存し、
+`measurements` は空になります。まず原文だけを見る場合は `ethernet.enabled` を
+`true` のまま `ethernet.fields` を `[]` にします。列を確定したら各列に1つずつ
+キーを指定します。日時が6列なら `metadata.year`、`metadata.month`、`metadata.day`、
+`metadata.hour`、`metadata.minute`、`metadata.second` のように分けます。
 
 ## 画像名と戻り値
 
@@ -68,6 +85,12 @@ WI の自動命名で `_IMG_` と最終の `_OK.bmp` または `_NG.bmp` の間�
 項目名は `分類.キー` 形式で一意にします。`hardware.total_measurements` を含めると、複数行のファイルから同じ測定番号の1行を選べます。該当行が複数ある場合はエラーです。
 
 ## 届かないとき・値が違うとき
+
+列数が違う場合や CSV の分割・型変換に失敗した場合は、警告と原文を表示します。
+採用経路の原文と理由は `measurement.json` の `result_lines` と `parse_error` に残ります。
+部分的な値は採用せず、画像の保存と描画を続けます。合否は画像名から取得します。
+`fields: []` では原文だけを表示・保存します。別の測定番号と識別できた行は除外し、
+候補が複数ある場合や解析済みの総合判定が画像と矛盾する場合はエラーになります。
 
 TCP の命令応答と測定行は同じ接続に流れます。`TG` の応答は受付です。ドライバーが可変長の行を終端まで組み立てます。既定の終端は CR です。両出力が CR+LF なら `delimiter=b"\r\n"` を指定します。
 

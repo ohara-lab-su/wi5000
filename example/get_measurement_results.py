@@ -25,7 +25,9 @@ if __name__ == "__main__":
     logger.info(f"Inspection passed = {result['result']}")
     logger.info(f"Hardware counters = {result['hardware']}")
     logger.info(f"Metadata = {result['metadata']}")
-    logger.info(f"Measurements = {result['measurements']}")
+    if result["measurements"]:
+        logger.info(f"Measurements = {result['measurements']}")
+    for line in result["result_lines"]:
+        logger.info(line)
     logger.info(f"Judgments = {result['judgments']}")
-    logger.info(f"Received lines = {len(result['result_lines'])}")
     logger.info(f"Images = {images}")

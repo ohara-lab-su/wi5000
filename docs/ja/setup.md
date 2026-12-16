@@ -12,19 +12,20 @@ Python 3.9 以上が必要です。
 pip install wi5000
 ```
 
-基本制御と FTP は上のコマンドで利用できます。gRPC を使う場合は装置 PC と利用 PC の両方に次のパッケージを追加します。
+通常のインストールには、状態照会用の `pycomm3`、YAML 設定用の `PyYAML`、
+ログ用の `xlogger-py` が含まれます。`is_busy()` は本体と通信しません。
+`get_measurement_status()` で本体信号を読む場合は EtherNet/IP を有効にしてください。
 
-```bash
-pip install grpc-frame numpy Pillow PyYAML xlogger-py
-```
-
-grpc-frame は 0.5.11 以上が必要です。サンプルを実行する場合は、使う機能に応じて以下もインストールしてください。
-
-| 機能 | 実行する PC | コマンド |
+| 用途 | インストール先 | コマンド |
 |---|---|---|
-| 直接接続のサンプル | 装置 PC | `pip install PyYAML xlogger-py` |
-| 状態照会 | 装置 PC | `pip install pycomm3` |
-| 画像表示 | 描画する PC | `pip install numpy Pillow matplotlib` |
+| 直前の画像を配列で取得（NumPy、Pillow） | 装置 PC | `pip install 'wi5000[images]'` |
+| 直接接続で測定・表示（`example/local/meas.py`） | 装置 PC | `pip install 'wi5000[images]' matplotlib` |
+| gRPC サーバーとクライアント（画像取得を含む） | 装置 PC と利用 PC | `pip install 'wi5000[grpc]'` |
+| gRPC で測定・表示を含む全サンプル | サンプルを実行する PC | `pip install 'wi5000[examples]'` |
+
+手元のソースを使う場合は、サンプルを実行する Python 環境でリポジトリ直下から
+`pip install .` を実行します。全サンプル用の依存関係も導入する場合は
+`pip install '.[examples]'` を使います。
 
 ## 接続設定
 
@@ -35,7 +36,7 @@ grpc-frame は 0.5.11 以上が必要です。サンプルを実行する場合�
 - `RECEIVER_IP` は装置 PC の送信元・受信 IP です。`RECEIVER_PORT`、`RECEIVER_USER`、`RECEIVER_PASSWORD` は WI からの FTP 受信用です。利用 PC には認証情報を配布せず、gRPC とログの項目だけを置けます。
 - `FORMAT_FILE` は YAML からの相対パスです。出力列は引き続き `local/format.json` に定義します。
 
-以下は起動済みのサーバーに対する状態照会です。装置 PC にも状態照会用の pycomm3 が必要です。
+以下は起動済みのサーバーに対する状態照会です。同じサーバーの `meas()` が結果待ちかどうかを取得します。
 
 ```python
 from wi5000.config import Config
@@ -80,7 +81,6 @@ from wi5000.config import Config
 config = Config("example/config_wi5000.yml")
 logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
 wi = WI5000Ctrl(config=config, logger=logger)
-wi.connect()
 try:
     logger.info(f"Echo = {wi.echo()}, controller time = {wi.get_controller_time()}")
     logger.info(f"Mode = {wi.get_mode()}")
@@ -92,13 +92,25 @@ finally:
 
 本体ユーザーズマニュアル 96M16364 の 3-4～3-5、6-6、6-13～6-14、8-2～8-4、9-6、9-17、9-20 を参照してください。
 
+## 直結の実行例
+
+`python3 example/local/get_mode.py` は撮像せずモードだけを確認します。
+以下はどれも実機にトリガーを1回送ります。1回の検査には1つだけ選んでください。
+保存先は `example/local/results/` 以下の日時フォルダーです。
+
+| 目的 | コマンド |
+|---|---|
+| 同期測定 | `python3 src/wi5000/wi5000_ctrl.py` |
+| 測定中に結果待ちを照会 | `python3 src/wi5000/wi5000_thread_ctrl.py` |
+| 測定中に状態を照会し、取得画像を描画 | `python3 example/local/meas.py` |
+
 ## gRPC で測定して利用 PC で画像を見る
 
 両方の PC でサンプルの実行環境を準備します。WI 本体の外部トリガーと出力設定を確認してから、装置側でサーバーを起動します。以下のうち撮像するのは `meas.py` だけです。ローカル例との重複実行に注意してください。
 
 | 場所と操作 | コマンド |
 |---|---|
-| 装置側 Mac で起動 | `python3 example/server.py` |
+| 装置側 Mac で起動 | `python3 example/run_server.py` |
 | 利用 PC で1回測定して保存・表示 | `python3 example/meas.py` |
 | 利用 PC で状態照会 | `python3 example/is_busy.py` |
 | 利用 PC で最新回を再取得 | `python3 example/get_measurement_results.py` |
@@ -106,7 +118,11 @@ finally:
 
 既定は同一 PC 用の `127.0.0.1:50051` です。別 PC で使う場合はYAML の `SERVER_HOST` と `SERVER_IP` に、利用 PC から届く Mac の IP を設定します。認証・暗号化がないため信頼できる隔離 LAN 内に限定してください。WI から Mac への FTP 送信先 `192.168.10.30:2121` は独立した設定です。
 
-装置 PC の画面と `server.log` に設定ファイル、接続先、待受開始、状態の変化、測定番号・合否・所要時間、転送件数・容量、エラー、停止を記録します。日付が変わった後の最初の出力でログを切り替え、過去30世代を保持します。待受開始時点では WI 本体への接続は未確認です。送出完了後の保存結果は利用 PC 側で確認してください。
+装置 PC の画面と `server.log` に設定ファイル、接続先、待受開始、状態の変化、測定番号・合否・所要時間、転送件数・容量、エラー、停止を記録します。日付が変わった後の最初の出力でログを切り替え、過去30世代を保持します。
+
+サーバーは起動時に WI との制御用 TCP 接続を確立してから要求を受け付けます。
+接続に失敗すると起動を中止します。クライアントが終了しても接続は維持されます。
+送出完了後の保存結果は利用 PC 側で確認してください。
 
 `SERVER_LOG_DIR` に既存のディレクトリを指定します。相対パスは YAML 基準です。省略、`null`、指定先が存在しない場合は、起動時のカレントディレクトリに `server.log` を作成します。
 

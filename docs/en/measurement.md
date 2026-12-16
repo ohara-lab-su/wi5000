@@ -19,9 +19,12 @@ from wi5000.config import Config
 config = Config("example/config_wi5000.yml")
 logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
 wi = WI5000Ctrl(config=config, logger=logger)
-result = wi.meas(Path("example/local/results"))
-logger.info(f"Inspection passed = {result['result']}")
-images = wi.get_last_measurement()["images"]
+try:
+    result = wi.meas(Path("example/local/results"))
+    logger.info(f"Inspection passed = {result['result']}")
+    images = wi.get_last_measurement()["images"]
+finally:
+    wi.close()
 ```
 
 `meas()` starts the FTP receiver, enters run mode if needed and applies the settings. After trigger acceptance it waits for an image set with matching timestamp, counter and decision, plus any enabled text outputs. The default shared timeout is 60 seconds.
@@ -32,7 +35,10 @@ This example starts another inspection. Switching programs discards unsaved chan
 
 ```python
 wi.set_meas_defaults(program=(1, 2), condition=1, delay_ms=10)
-result = wi.meas(Path("example/local/results"), delay_ms=0, limits=[(1, 8087, -0.01, 0.01)])
+try:
+    result = wi.meas(Path("example/local/results"), delay_ms=0, limits=[(1, 8087, -0.01, 0.01)])
+finally:
+    wi.close()
 ```
 
 | Argument | Meaning |
@@ -51,9 +57,49 @@ The head reference distance is 18 mm. The Z range is ±0.7 mm in standard mode a
 | Question | What to read |
 |---|---|
 | Did the part pass? | `result["result"]` maps OK in the image names to True and NG to False. Conflicting decisions raise an exception |
-| Is the controller busy now? | `wi.is_busy()` includes exposure or processing, including command processing |
+| Is a result pending? | Use `wi.is_busy()`. Read hardware signals with `wi.get_measurement_status()` |
 | What confirmed completion? | `result["completion"]` is `image_pair` for the default selection and `images` otherwise. With a connected `cip`, the controller must also be running with both busy signals off, adding the suffix `_and_idle` |
 | Where are the values? | `measurements` holds measurements, `judgments` numeric decisions, `hardware` counters and `metadata` timestamps and similar information |
+
+## Querying a pending measurement
+
+`is_busy()` returns `True` while `meas()` on the same controller waits for a
+result after TG acceptance. It clears on receipt of the first complete Ethernet
+record, before image matching, saving and inspection checks finish. With Ethernet
+text disabled it waits for the configured images and any required FTP result.
+Failures also clear the flag. Use the return value of `meas()` to confirm success
+and the inspection decision.
+
+Pass a local `WI5000Ctrl` or a synchronous `DeviceProxy` to `WI5000ThreadCtrl`.
+Both `meas.py` examples start one measurement and log changes in the pending
+state on the main thread. The server runs the measurement on a dedicated worker
+and answers status queries through separate RPCs. On the client, the future
+returns the measurement dictionary after image and record transfer completes.
+
+Running `example/local/is_busy.py` separately creates a new instance and returns
+`False`. With gRPC, another client connected to the same server can query it.
+
+Use this example in place of `result = wi.meas(save_dir)` to trigger once.
+Reuse the same `wi`, `logger` and `save_dir`. A short wait may pass between polls.
+
+```python
+from time import sleep
+
+from wi5000 import WI5000ThreadCtrl
+
+worker = WI5000ThreadCtrl(wi, logger=logger)
+try:
+    future = worker.meas(save_dir)
+    while not future.done():
+        logger.debug(f"Busy = {worker.is_busy()}")
+        sleep(0.01)
+    result = future.result()
+finally:
+    worker.shutdown()
+```
+
+After `shutdown()`, the controller still holds the result. For direct access,
+call `wi.close()` when finished. With gRPC, use `wi.close_channel()`.
 
 ## Retrieve results from the same inspection
 

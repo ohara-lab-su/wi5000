@@ -1,4 +1,4 @@
-# wi5000 v0.1.1
+# wi5000 v0.2.0
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](README.md) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](README.ja.md)
 
@@ -23,7 +23,6 @@ Read the controller mode from a Python session without triggering a capture. Set
 ```pycon
 >>> from wi5000 import WI5000Ctrl
 >>> wi = WI5000Ctrl(wi_ip="192.168.10.20", receiver_ip="192.168.10.30")
->>> wi.connect()
 >>> try:
 ...     mode = wi.get_mode()
 ... finally:
@@ -33,13 +32,16 @@ Read the controller mode from a Python session without triggering a capture. Set
 'RUN_MODE'
 ```
 
-In setup mode the controller returns `'SETUP_MODE'`.
+The first control command opens the connection. The same instance reuses it
+until you call `close()`. In setup mode the controller returns `'SETUP_MODE'`.
 
 ## Before measuring
 
 1. Follow [connection and controller setup](docs/en/setup.md). Select normal capture and external Ethernet triggering. Enable automatically named image output on every inspection. With internal triggering, switching to run mode starts acquisition.
 2. Check [config_wi5000.yml](example/config_wi5000.yml). The example connects to the WI at `192.168.10.20:8500`. The WI sends images by FTP to the instrument PC at `192.168.10.30:2121`. Passing `config=` gives the whole configuration precedence, including defaults for omitted settings. Omit it to supply IP addresses directly.
-3. Match [format.json](example/local/format.json) to the controller outputs. The example waits for HEIGHT, CONTRAST and one TCP record. Empty `fields` keeps the raw record. For images alone, set both `ethernet.enabled` and `ftp.enabled` to `false`. See [column order and image names](docs/en/format.md).
+3. Match [format.json](example/local/format.json) to the controller outputs. The example waits for HEIGHT, CONTRAST and one TCP record.
+   The example expects eight columns with one date/time field. Check the raw record if the count differs.
+   For images alone, set both `ethernet.enabled` and `ftp.enabled` to `false`. See [column order and image names](docs/en/format.md).
 
 ## Run the examples
 
@@ -47,15 +49,17 @@ Follow the [setup guide](docs/en/setup.md) and run the examples from the reposit
 
 | Task | Local | gRPC |
 |---|---|---|
-| Start the server on the instrument PC | Unnecessary | `python3 example/server.py` |
+| Start the server on the instrument PC | Unnecessary | `python3 example/run_server.py` |
+| Check the mode without triggering | `python3 example/local/get_mode.py` | `wi.get_mode()` |
 | Measure, save and display | `python3 example/local/meas.py` | `python3 example/meas.py` |
-| Check exposure and processing | `python3 example/local/is_busy.py` | `python3 example/is_busy.py` |
+| Check for a pending result | `python3 example/local/is_busy.py` | `python3 example/is_busy.py` |
 | Read the latest saved record | `python3 example/local/get_measurement_results.py` | `python3 example/get_measurement_results.py` |
 | Redisplay the last images | Call `get_last_measurement()` on the same instance | `python3 example/plot_measurement.py` |
 
 The default gRPC address is `127.0.0.1:50051` for one computer. On separate computers, set `SERVER_HOST` and `SERVER_IP` to a reachable IP address of the instrument PC. Use a trusted isolated LAN. The gRPC service lacks authentication and encryption, and FTP uses plain text.
 
-The server logs to the console and `server.log`, rotating daily with 30 backups. Relative `SERVER_LOG_DIR` paths resolve from the YAML file. An omitted, null or missing directory selects the working directory at startup.
+The gRPC server connects to the WI at startup and keeps the connection open
+until shutdown. The server logs to the console and `server.log`, rotating daily with 30 backups. Relative `SERVER_LOG_DIR` paths resolve from the YAML file. An omitted, null or missing directory selects the working directory at startup.
 
 ## Inspect the last run from Python
 
@@ -82,10 +86,12 @@ for name, image in last["images"].items():
 - `meas(save_dir)` creates a timestamped directory containing `measurement.json`, the configured BMPs, `run.log` and any FTP result file. Local runs use `example/local/results/`. With gRPC the instrument PC uses `example/server_results/` and the client uses `example/results/`.
 - `get_last_measurement()["images"]` maps image names to NumPy arrays. Height BMP pixels represent display values. The library does not convert them to physical heights. The next measurement or a server restart clears the snapshot.
 - `get_measurement_results(save_dir)` retrieves the latest saved record. `get_images(result=result)` returns saved paths. After a transfer failure, [retrieve a specific run](docs/en/setup.md). Repeating `meas()` after an uncertain response can trigger another inspection.
-- `is_busy()` reports an instantaneous state. A value of `False` establishes neither completion nor a pass. On a synchronous proxy, `close()` closes the shared device connection. Use `close_channel()` to disconnect only the client.
+- Both `meas.py` examples use [WI5000ThreadCtrl](docs/en/measurement.md#querying-a-pending-measurement)
+  to query the pending state during a local or gRPC measurement.
+- `is_busy()` reports a pending result for `meas()` on the same instance. The standalone local `is_busy.py` creates a new instance and returns `False`. A value of `False` establishes neither completion nor a pass. On a synchronous proxy, `close()` closes the shared device connection. Use `close_channel()` to disconnect only the client.
 
 ## Guides
 
 [Measurements and results](docs/en/measurement.md) · [API reference](docs/en/api.md) · [Output formats](docs/en/format.md) · [Local examples in Japanese](example/local/example_README.md) · [Changelog](CHANGELOG.md)
 
-Verified with simulated communication on Python 3.12.11. Check the output columns, FTP record format and status signal mapping on your controller. With Sphinx, MyST-Parser and sphinx-rtd-theme installed, run `bash docs/build.sh` to generate the guides in `docs/_build/html/`.
+Check the output columns, FTP record format and status signal mapping on your controller. With Sphinx, MyST-Parser and sphinx-rtd-theme installed, run `bash docs/build.sh` to generate the guides in `docs/_build/html/`.

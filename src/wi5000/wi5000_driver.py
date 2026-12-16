@@ -219,8 +219,15 @@ class WI5000Driver:
     def buffer_measurement(self, timeout: float) -> None:
         """画像転送中に測定行を終端まで取り込み、画像との照合用に保持する。"""
         self._logger.debug("== WI5000Driver.buffer_measurement()")
-        if not self._results:
+        if self._results:
+            return
+        try:
             self._results.append(self.read_result(timeout))
+        except (TimeoutError, socket.timeout) as exc:
+            raise TimeoutError(
+                f"No complete Ethernet measurement line, "
+                f"incomplete bytes={len(self._buffer)}, delimiter={self._delimiter!r}"
+            ) from exc
 
     def get_measurement_data(
         self,
@@ -232,12 +239,25 @@ class WI5000Driver:
         self._logger.info(f"== WI5000Driver.get_measurement_data(number={number})")
         other = []
         while True:
-            lines = self.get_buffered_measurement_lines(deadline)
+            # 完全な行を先に照合し、今回の行がなければ残り時間で続きを受信する。
+            lines = self.get_buffered_measurement_lines()
             if not lines:
+                self._logger.info(
+                    f"Ethernet measurement {number}: waiting for delimiter "
+                    f"{self._delimiter!r}, buffered bytes={len(self._buffer)}, "
+                    f"other lines={len(other)}"
+                )
                 remaining = deadline - monotonic()
-                if remaining <= 0:
-                    raise TimeoutError("Matching Ethernet result not received")
-                lines.append(self.read_result_text(timeout=remaining))
+                try:
+                    if remaining <= 0:
+                        raise TimeoutError("Measurement deadline reached")
+                    lines.append(self.read_result_text(timeout=remaining))
+                except (TimeoutError, socket.timeout) as exc:
+                    # 切断後も次の接続までは未終端の受信データが残っている。
+                    raise TimeoutError(
+                        f"other lines={len(other)}, incomplete bytes={len(self._buffer)}, "
+                        f"expected delimiter={self._delimiter!r}"
+                    ) from exc
             matches = []
             for line in lines:
                 values = layout.parse(line, number)

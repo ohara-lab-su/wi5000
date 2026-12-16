@@ -3,10 +3,13 @@
 import json
 import logging
 import re
+import socket
+from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime
 from math import isfinite
 from pathlib import Path, PurePosixPath
+from threading import RLock
 from time import monotonic, sleep
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -16,13 +19,18 @@ try:
 except ImportError:
     Image = None
 
-from .config import Config
-from .wi5000_driver import WI5000Driver
-from .wi5000_error import WI5000Error
-from .wi5000_ftp_client import WI5000FTPClient
-from .wi5000_ftp_server import WI5000FTPServer
+if __name__ == "__main__" and __spec__ is None:
+    # ファイルを直接実行した場合も、このリポジトリの src を参照する。
+    import sys
 
-from .wi5000_format import WI5000Format
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from wi5000.config import Config
+from wi5000.wi5000_driver import WI5000Driver
+from wi5000.wi5000_error import WI5000Error
+from wi5000.wi5000_ftp_client import WI5000FTPClient
+from wi5000.wi5000_ftp_server import WI5000FTPServer
+from wi5000.wi5000_format import WI5000Format
 
 _Limits = List[Tuple[int, int, float, float]]
 
@@ -32,6 +40,8 @@ __all__ = ["WI5000Ctrl", "WI5000Error"]
 class WI5000Ctrl:
     """無手順通信の全操作に加え、同じ本体の FTP 取得と受信を管理する。
 
+    無手順通信は最初の操作で接続し、close() まで再利用する。
+    通信断で失敗した操作は再送せず、次の操作で接続を開き直す。
     config 指定時はその設定一式を優先し、省略時だけ直接引数を使う。
     wi_ip は WI 本体、receiver_ip は制御接続の送信元と画像受信に使う PC の IP。
     ftp_port は本体側の FTP ポート、ftp_encoding は FTP ファイル名の文字コード。
@@ -105,6 +115,9 @@ class WI5000Ctrl:
         self._logger = logger
         self._log_level = log_level
         self._timeout = timeout
+        # 複合操作の途中に別の要求が割り込んで応答や測定行を消費しないようにする。
+        self._control_lock = RLock()
+        self._waiting_for_result = False
         self._driver = WI5000Driver(
             wi_ip,
             port,
@@ -146,9 +159,19 @@ class WI5000Ctrl:
         self._result_source = source
 
     def connect(self) -> None:
-        """TCP 接続する。新しい接続では以前の未取得結果を破棄する。"""
-        self._logger.info("== WI5000Ctrl.connect()")
-        self._driver.connect()
+        """制御接続を先に開く。接続済みなら未取得の結果を保持したまま再利用する。"""
+        with self._control_lock:
+            if self._driver.connected:
+                return
+            self._logger.info("== WI5000Ctrl.connect()")
+            self._driver.connect()
+
+    @contextmanager
+    def _control_session(self):
+        """無手順通信の接続確認から応答の取得までを直列化する。"""
+        with self._control_lock:
+            self.connect()
+            yield
 
     def read_result(self, timeout: Optional[float] = None) -> bytes:
         """Ethernet（無手順）の受信行を終端を除くバイト列で返す（6-6）。
@@ -159,7 +182,8 @@ class WI5000Ctrl:
         本体で出力項目を設定する必要があり、初期設定では何も出力されない。
         """
         self._logger.debug("== WI5000Ctrl.read_result()")
-        return self._driver.read_result(timeout)
+        with self._control_session():
+            return self._driver.read_result(timeout)
 
     def get_buffered_measurement_lines(self) -> List[str]:
         """WI の測定テキストから、受信済みの完全な行を取り出す。
@@ -168,7 +192,12 @@ class WI5000Ctrl:
         新たな送信を要求せず、未着なら空リストを返す。取得済みの行は消費する。
         """
         self._logger.debug("== WI5000Ctrl.get_buffered_measurement_lines()")
-        return self._driver.get_buffered_measurement_lines()
+        with self._control_session():
+            try:
+                return self._driver.get_buffered_measurement_lines()
+            except OSError:
+                self._driver.close()
+                raise
 
     def read_result_text(
         self,
@@ -177,7 +206,8 @@ class WI5000Ctrl:
     ) -> str:
         """結果を1行読み、区切りや符号を保った文字列で返す（6-6）。"""
         self._logger.debug("== WI5000Ctrl.read_result_text()")
-        return self._driver.read_result_text(timeout, encoding)
+        with self._control_session():
+            return self._driver.read_result_text(timeout, encoding)
 
     def get_measurement_record(
         self,
@@ -195,19 +225,22 @@ class WI5000Ctrl:
         self._logger.info(
             f"== WI5000Ctrl.get_measurement_record(expected_number={expected_number})"
         )
-        return self._driver.get_measurement_record(expected_number, timeout)
+        with self._control_session():
+            return self._driver.get_measurement_record(expected_number, timeout)
 
     def echo(self, text: str = "WI5000") -> str:
         """EC で半角英数字 1～128 文字の往復を確認し、返信文字列を返す（9-17）。"""
         self._logger.info("== WI5000Ctrl.echo()")
-        return self._driver.echo(text)
+        with self._control_session():
+            return self._driver.echo(text)
 
     def get_mode(self) -> str:
         """RM で読み取った本体のモードを SETUP_MODE または RUN_MODE で返す（9-6）。"""
         self._logger.debug("== WI5000Ctrl.get_mode()")
-        if self._driver.get_mode() == 0:
-            return self.SETUP_MODE
-        return self.RUN_MODE
+        with self._control_session():
+            if self._driver.get_mode() == 0:
+                return self.SETUP_MODE
+            return self.RUN_MODE
 
     def set_mode(self, mode: str) -> None:
         """本体を RUN_MODE（運転モード）か SETUP_MODE（設定モード）に切り替える。
@@ -226,17 +259,20 @@ class WI5000Ctrl:
     def get_controller_time(self) -> str:
         """TR で本体の時計を YY-MM-DD HH:MM:SS として返す（9-20）。"""
         self._logger.info("== WI5000Ctrl.get_controller_time()")
-        return self._driver.get_controller_time()
+        with self._control_session():
+            return self._driver.get_controller_time()
 
     def is_maintenance_running(self) -> bool:
         """RMS でメンテナンス実行中か確認する（9-9）。"""
         self._logger.debug("== WI5000Ctrl.is_maintenance_running()")
-        return self._driver.is_maintenance_running()
+        with self._control_session():
+            return self._driver.is_maintenance_running()
 
     def get_program(self) -> Tuple[int, int]:
         """運転中に PR で SD カード番号と検査設定番号を返す（9-7）。"""
         self._logger.debug("== WI5000Ctrl.get_program()")
-        return self._driver.get_program()
+        with self._control_session():
+            return self._driver.get_program()
 
     def set_program(self, card: int, number: int) -> None:
         """運転中に PW で検査設定を切り換える（9-7）。
@@ -244,27 +280,32 @@ class WI5000Ctrl:
         未保存の変更は破棄され、切り換え成功時に環境設定が保存される。
         """
         self._logger.info(f"== WI5000Ctrl.set_program(card={card}, number={number})")
-        self._driver.set_program(card, number)
+        with self._control_session():
+            self._driver.set_program(card, number)
 
     def run_mode(self) -> None:
         """R0 で運転へ移行する。内部トリガーでは反復撮像が始まる（3-4、9-4）。"""
         self._logger.info("== WI5000Ctrl.run_mode()")
-        self._driver.run_mode()
+        with self._control_session():
+            self._driver.run_mode()
 
     def setup_mode(self) -> None:
         """S0 で設定モードに移行する。未出力の結果は失われ得る（3-4、9-5）。"""
         self._logger.info("== WI5000Ctrl.setup_mode()")
-        self._driver.setup_mode()
+        with self._control_session():
+            self._driver.setup_mode()
 
     def get_execution_condition(self) -> int:
         """運転中に EXR で有効な実行条件番号（0～99）を読む（9-11）。"""
         self._logger.debug("== WI5000Ctrl.get_execution_condition()")
-        return self._driver.get_execution_condition()
+        with self._control_session():
+            return self._driver.get_execution_condition()
 
     def set_execution_condition(self, number: int) -> None:
         """運転中に EXW で既存の実行条件番号を選ぶ（6-18、9-10）。"""
         self._logger.info(f"== WI5000Ctrl.set_execution_condition(number={number})")
-        self._driver.set_execution_condition(number)
+        with self._control_session():
+            self._driver.set_execution_condition(number)
 
     def set_trigger_delay(
         self,
@@ -280,14 +321,22 @@ class WI5000Ctrl:
         self._logger.info(
             f"== WI5000Ctrl.set_trigger_delay(delay_ms={delay_ms}, capture={capture})"
         )
-        self._driver.set_trigger_delay(delay_ms, capture)
+        with self._control_session():
+            self._driver.set_trigger_delay(delay_ms, capture)
 
     def is_busy(self, cip: Optional[Any] = None) -> bool:
-        """撮像中または処理中なら True。端子台からのコマンド処理も含む。
+        """同じインスタンスの meas() が TG 受付後に結果を待っている間は True。
 
-        通信失敗時は例外を返す。False だけでは直前の測定完了を保証しない。
+        Ethernet 出力時は最初の完全な測定行の受信まで、FTP のみなら結果の
+        取得までを示す。失敗時も待機を解除する。画像保存の完了や合否は
+        meas() の戻り値で確認する。単独の trigger() は追跡しない。
+        cip を明示した場合のみ、本体の撮像中・処理中信号を照会する。
         """
-        self._logger.debug("== WI5000Ctrl.is_busy()")
+        if cip is None:
+            busy = self._waiting_for_result
+            self._logger.debug(f"== WI5000Ctrl.is_busy() waiting for result={busy}")
+            return busy
+        self._logger.debug("== WI5000Ctrl.is_busy() via EtherNet/IP")
         status = self.get_measurement_status(cip)
         return status["exposure_busy"] or status["busy"]
 
@@ -316,7 +365,8 @@ class WI5000Ctrl:
     def trigger(self) -> None:
         """外部トリガーの Ethernet 入力で撮像を開始する（3-4、3-5、9-4）。"""
         self._logger.info("== WI5000Ctrl.trigger()")
-        self._driver.trigger()
+        with self._control_session():
+            self._driver.trigger()
 
     def set_trigger_enabled(self, enabled: bool) -> None:
         """TE で次のトリガーを許可または禁止する（3-4、9-14）。
@@ -325,7 +375,8 @@ class WI5000Ctrl:
         測定は取り消さず、結果出力は継続する。True で入力を再許可する。
         """
         self._logger.info(f"== WI5000Ctrl.set_trigger_enabled(enabled={enabled})")
-        self._driver.set_trigger_enabled(enabled)
+        with self._control_session():
+            self._driver.set_trigger_enabled(enabled)
 
     def set_all_measurement_outputs_enabled(self, enabled: bool) -> None:
         """画像出力と同時に測定結果・端子出力も切り替える（OE、96M16364、9-14）。
@@ -337,7 +388,8 @@ class WI5000Ctrl:
         self._logger.info(
             f"== WI5000Ctrl.set_all_measurement_outputs_enabled(enabled={enabled})"
         )
-        self._driver.set_output_enabled(enabled)
+        with self._control_session():
+            self._driver.set_output_enabled(enabled)
 
     def export_history_images(
         self,
@@ -357,28 +409,32 @@ class WI5000Ctrl:
         上書きする。FTP 送信や PC への保存は行わない。
         """
         self._logger.info("== WI5000Ctrl.export_history_images()")
-        self._driver.export_history_images(
-            measurement_number,
-            ng_only=ng_only,
-            usb_hdd=usb_hdd,
-        )
+        with self._control_session():
+            self._driver.export_history_images(
+                measurement_number,
+                ng_only=ng_only,
+                usb_hdd=usb_hdd,
+            )
 
     def clear_error(self) -> None:
         """CE でエラー状態を解除する（9-6）。"""
         self._logger.info("== WI5000Ctrl.clear_error()")
-        self._driver.clear_error()
+        with self._control_session():
+            self._driver.clear_error()
 
     def save_settings(self) -> None:
         """運転中に SS で現在の検査設定と環境設定を保存する（9-5）。"""
         self._logger.info("== WI5000Ctrl.save_settings()")
-        self._driver.save_settings()
+        with self._control_session():
+            self._driver.save_settings()
 
     def get_judgment_limits(self, tool: int, item: int) -> Tuple[float, float]:
         """運転中に指定ツールの項目の判定下限、上限を本体の単位で取得する。"""
         self._logger.info(
             f"== WI5000Ctrl.get_judgment_limits(tool={tool}, item={item})"
         )
-        return self._driver.get_judgment_limits(tool, item)
+        with self._control_session():
+            return self._driver.get_judgment_limits(tool, item)
 
     def set_judgment_limits(
         self,
@@ -391,7 +447,8 @@ class WI5000Ctrl:
         self._logger.info(
             f"== WI5000Ctrl.set_judgment_limits(tool={tool}, item={item}, lower={lower}, upper={upper})"
         )
-        self._driver.set_judgment_limits(tool, item, lower, upper)
+        with self._control_session():
+            self._driver.set_judgment_limits(tool, item, lower, upper)
 
     def set_meas_defaults(
         self,
@@ -465,18 +522,19 @@ class WI5000Ctrl:
             f"== WI5000Ctrl.configure_measurement(condition={condition}, delay_ms={delay_ms})"
         )
         self._validate_measurement_settings(condition, delay_ms)
-        if self.get_mode() != self.RUN_MODE:
-            raise RuntimeError("Run mode required for measurement settings")
-        card, program = self.get_program()
-        current = self.get_execution_condition()
-        if condition is not None and current != condition:
-            self.set_execution_condition(condition)
+        with self._control_session():
+            if self.get_mode() != self.RUN_MODE:
+                raise RuntimeError("Run mode required for measurement settings")
+            card, program = self.get_program()
             current = self.get_execution_condition()
-            if current != condition:
-                raise RuntimeError(f"Unexpected execution condition: {current}")
-        if delay_ms is not None:
-            self.set_trigger_delay(delay_ms)
-        return card, program, current
+            if condition is not None and current != condition:
+                self.set_execution_condition(condition)
+                current = self.get_execution_condition()
+                if current != condition:
+                    raise RuntimeError(f"Unexpected execution condition: {current}")
+            if delay_ms is not None:
+                self.set_trigger_delay(delay_ms)
+            return card, program, current
 
     def start_measurement(self, cip: Optional[Any] = None) -> None:
         """通常撮像・外部 Ethernet トリガーで TG を1回送り、受付応答まで待つ。
@@ -486,22 +544,23 @@ class WI5000Ctrl:
         入力禁止は自動解除しない。
         """
         self._logger.info("== WI5000Ctrl.start_measurement()")
-        if self.get_mode() == self.SETUP_MODE:
-            self.set_mode(self.RUN_MODE)
-            if self.get_mode() != self.RUN_MODE:
-                raise RuntimeError("Failed to enter run mode")
-        if cip is not None:
-            status = self.get_measurement_status(cip)
-            if (
-                not status["run"]
-                or not status["ready"]
-                or status["busy"]
-                or status["exposure_busy"]
-            ):
-                raise RuntimeError(f"Not ready to trigger: {status}")
-        if self._driver.has_pending_data():
-            raise RuntimeError("Unread data before trigger")
-        self.trigger()
+        with self._control_session():
+            if self.get_mode() == self.SETUP_MODE:
+                self.set_mode(self.RUN_MODE)
+                if self.get_mode() != self.RUN_MODE:
+                    raise RuntimeError("Failed to enter run mode")
+            if cip is not None:
+                status = self.get_measurement_status(cip)
+                if (
+                    not status["run"]
+                    or not status["ready"]
+                    or status["busy"]
+                    or status["exposure_busy"]
+                ):
+                    raise RuntimeError(f"Not ready to trigger: {status}")
+            if self._driver.has_pending_data():
+                raise RuntimeError("Unread data before trigger")
+            self.trigger()
 
     def meas(
         self,
@@ -519,8 +578,11 @@ class WI5000Ctrl:
 
         外部 Ethernet トリガー、自動命名、毎回出力で使用する。
         format_file の image_names は待ち受ける画像を指定し、撮像回数は変更しない。
+        全画像と、enabled が真の各経路で測定テキスト1行が揃うまで待つ。
+        同期実行する。別スレッドで実行する場合は WI5000ThreadCtrl に委譲する。
+        fields が空でも受信は必要。識別できた測定番号は画像の番号と照合する。
         他の入力と滞留画像を除く。必要時は運転に移行し、設定を自動復元しない。
-        失敗時も TG は再送しない。正常時は自分で開いた制御接続を閉じ、受信異常時は切断する。
+        失敗時も TG は再送しない。正常時は制御接続を維持し、受信異常時は切断する。
 
         Args:
             save_dir: 測定ごとに日時フォルダーを作成する親ディレクトリ。
@@ -534,6 +596,8 @@ class WI5000Ctrl:
 
         Returns:
             result は合格 True、不合格 False。判定不明や通信失敗は例外。
+            採用した測定行の原文は result_lines に残す。列数、CSV、型の不一致時は
+            parse_error に理由を残し、テキストの値を使わず画像名で合否を判定する。
             measurement_number は本体の測定番号、image_paths は画像名と保存先の辞書。
             measurements は設定した測定値、completion は完了の根拠を示す。
             画像だけを受信する設定では result_source は None になる。
@@ -570,36 +634,37 @@ class WI5000Ctrl:
         log = directory / "run.log"
         log.write_text("Preparing measurement\n", encoding="utf-8")
         self._logger.info(f"Output directory: {directory}")
-        opened = not self._driver.connected
-        self._last_measurement = None
         try:
-            if opened:
+            with self._control_lock:
+                self._last_measurement = None
                 self.connect()
-            result = self._meas_capture(
-                directory,
-                condition,
-                delay_ms,
-                program,
-                limits,
-                timeout,
-                cip,
-                remote_dir,
-                config,
-                layouts,
-            )
-            result["output_config"] = config
-            snapshot = None
-            if Image is not None:
-                snapshot = self._meas_snapshot(result)
-            pending = directory / "measurement.json.tmp"
-            pending.write_text(
-                json.dumps(result, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-            pending.replace(directory / "measurement.json")
-            self._last_measurement = snapshot
-            self._logger.info(f"WI5000Ctrl.meas saved {directory / 'measurement.json'}")
-            return result
+                result = self._meas_capture(
+                    directory,
+                    condition,
+                    delay_ms,
+                    program,
+                    limits,
+                    timeout,
+                    cip,
+                    remote_dir,
+                    config,
+                    layouts,
+                )
+                result["output_config"] = config
+                snapshot = None
+                if Image is not None:
+                    snapshot = self._meas_snapshot(result)
+                pending = directory / "measurement.json.tmp"
+                pending.write_text(
+                    json.dumps(result, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+                pending.replace(directory / "measurement.json")
+                self._last_measurement = snapshot
+                self._logger.info(
+                    f"WI5000Ctrl.meas saved {directory / 'measurement.json'}"
+                )
+                return result
         except Exception as exc:
             self._logger.error(f"WI5000Ctrl.meas failed ({type(exc).__name__}): {exc}")
             stream = log.open("a", encoding="utf-8")
@@ -608,9 +673,6 @@ class WI5000Ctrl:
             finally:
                 stream.close()
             raise
-        finally:
-            if opened:
-                self._driver.close()
 
     def _meas_snapshot(self, result: Dict[str, Any]) -> Dict[str, Any]:
         """照合済みの全 BMP を測定完了時に一度だけ読み込む。"""
@@ -681,6 +743,17 @@ class WI5000Ctrl:
         except Exception as exc:
             self._logger.error(f"WI5000Ctrl.get_measurement_results failed: {exc}")
             raise
+        lines = result.get("result_lines", [])
+        if result.get("parse_error"):
+            self._logger.warning(
+                f"WI5000Ctrl.get_measurement_results: {result['parse_error']}. "
+                f"Unverified measurement text: {lines}"
+            )
+        elif lines and not any(
+            result.get(key)
+            for key in ("hardware", "metadata", "measurements", "judgments")
+        ):
+            self._logger.info(f"Unmapped measurement text: {lines}")
         self._logger.info(
             f"WI5000Ctrl.get_measurement_results done: {result.get('measurement_number')}"
         )
@@ -831,14 +904,25 @@ class WI5000Ctrl:
             started = datetime.now().astimezone().isoformat(timespec="milliseconds")
             begin = monotonic()
             self.start_measurement(cip)
+            self._waiting_for_result = True
+            deadline = monotonic() + timeout
             (directory / "run.log").write_text(
                 f"{started} TG accepted\n", encoding="utf-8"
             )
             self._logger.info("TG accepted")
-            deadline = monotonic() + timeout
-            # FTP の保存は別スレッドで進む。結果出力が有効なら採用元にかかわらず終端まで読む。
+            self._logger.info(
+                f"Expecting images={config['image_names']}, "
+                f"Ethernet text={config['ethernet']['enabled']}, "
+                f"FTP text={config['ftp']['enabled']}"
+            )
+            # FTP は独立して受信中。TCP 行を保管し、画像到着後に番号を照合する。
             if config["ethernet"]["enabled"]:
-                self._driver.buffer_measurement(timeout)
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Measurement deadline reached")
+                self._driver.buffer_measurement(remaining)
+                self._waiting_for_result = False
+                self._logger.info("Ethernet measurement line received")
             if remote_dir is None:
                 paths = self.get_images(
                     timeout=max(0, deadline - monotonic()),
@@ -855,7 +939,12 @@ class WI5000Ctrl:
             elapsed = monotonic() - begin
             match = WI5000FTPServer.IMAGE_NAME.fullmatch(paths[0].name)
             stamp, number, _, verdict = match.groups()
+            self._logger.info(
+                f"Measurement {number}: received all {len(paths)} images"
+            )
             output = self._meas_output(config, layouts, int(number), deadline)
+            if not config["ethernet"]["enabled"]:
+                self._waiting_for_result = False
             if verdict.upper() not in ("OK", "NG"):
                 raise ValueError("Missing inspection judgment")
             passed = verdict.upper() == "OK"
@@ -899,6 +988,7 @@ class WI5000Ctrl:
             self._driver.close()
             raise
         finally:
+            self._waiting_for_result = False
             if remote_dir is None:
                 self.stop_ftp_server()
 
@@ -925,11 +1015,19 @@ class WI5000Ctrl:
             "other_lines": [],
         }
         if config["ethernet"]["enabled"]:
-            line, values, other = self._driver.get_measurement_data(
-                layouts["ethernet"],
-                number,
-                deadline,
-            )
+            self._logger.info(f"Waiting for Ethernet measurement line {number}")
+            try:
+                line, values, other = self._driver.get_measurement_data(
+                    layouts["ethernet"],
+                    number,
+                    deadline,
+                )
+            except (TimeoutError, socket.timeout) as exc:
+                raise TimeoutError(
+                    f"Measurement {number}: images complete, no matching Ethernet "
+                    f"line before deadline ({exc})"
+                ) from exc
+            self._logger.info(f"Received Ethernet measurement line {number}")
             output["other_lines"] = other
             if source == "ethernet":
                 output["result_lines"] = [line]
@@ -937,20 +1035,27 @@ class WI5000Ctrl:
             else:
                 output["other_lines"].append(line)
         else:
-            output["other_lines"] = self._driver.get_buffered_measurement_lines(
-                deadline
-            )
+            output["other_lines"] = self._driver.get_buffered_measurement_lines()
             if not config["ftp"]["enabled"]:
                 output["result_source"] = None
 
         if config["ftp"]["enabled"]:
-            filename, line, values = self._ftp_server.get_measurement_data(
-                config["ftp"],
-                layouts["ftp"],
-                number,
-                deadline,
-                parse=source == "ftp",
-            )
+            pattern = config["ftp"]["filename"]
+            self._logger.info(f"Waiting for FTP measurement {number}: {pattern}")
+            try:
+                filename, line, values = self._ftp_server.get_measurement_data(
+                    config["ftp"],
+                    layouts["ftp"],
+                    number,
+                    deadline,
+                    parse=True,
+                )
+            except TimeoutError as exc:
+                raise TimeoutError(
+                    f"Measurement {number}: images complete, no matching FTP "
+                    f"record before deadline (filename={pattern})"
+                ) from exc
+            self._logger.info(f"Received FTP measurement {number}: {filename}")
             output["ftp_file"] = filename
             if source == "ftp":
                 output["result_lines"] = [line]
@@ -1116,10 +1221,38 @@ class WI5000Ctrl:
     def close(self) -> None:
         """無手順通信、FTP クライアント、FTP 受信を終了する。"""
         self._logger.info("== WI5000Ctrl.close()")
-        try:
-            self._driver.close()
-        finally:
+        with self._control_lock:
             try:
-                self._ftp_client.close()
+                self._driver.close()
             finally:
-                self.stop_ftp_server()
+                try:
+                    self._ftp_client.close()
+                finally:
+                    self.stop_ftp_server()
+
+
+if __name__ == "__main__":
+    # 実機を現行条件で1回測定する。画像と測定記録の保存まで同期的に待つ。
+    from x_logger import XLogger
+
+    example = Path(__file__).resolve().parents[2] / "example"
+    config = Config(example / "config_wi5000.yml")
+    save_dir = example / "local" / "results"
+    logger = XLogger(
+        log_level=config.LOGGER_LEVEL,
+        logger_name="wi5000_ctrl",
+        log_mode="file",
+        log_name=example / "local" / "wi5000_ctrl.log",
+    )
+    wi = WI5000Ctrl(config=config, logger=logger)
+    try:
+        result = wi.meas(save_dir)
+    finally:
+        wi.close()
+
+    logger.info(f"Inspection passed = {result['result']}")
+    if result["measurements"]:
+        logger.info(f"Measurements = {result['measurements']}")
+    for line in result["result_lines"]:
+        logger.info(line)
+    logger.info(f"Images = {result['image_paths']}")

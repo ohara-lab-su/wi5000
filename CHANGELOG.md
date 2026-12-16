@@ -4,6 +4,40 @@
 
 [![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
 
+## v0.2.0
+
+### Added
+
+- Pass a local `WI5000Ctrl` or synchronous `DeviceProxy` to `WI5000ThreadCtrl`
+  to check status during measurement. Its `meas()` returns a `Future` that
+  delivers the result or exception. A worker rejects overlapping measurements.
+- Use `example/local/get_mode.py` to check the mode without triggering.
+  Running either controller module directly performs one measurement.
+
+### Changed
+
+- With no arguments, `is_busy()` reports whether `meas()` on the same instance
+  is waiting for a result after TG acceptance. It clears when the Ethernet
+  record arrives, even if image saving continues. Use `get_measurement_status()`
+  for hardware signals.
+- The gRPC server connects to the instrument at startup, runs measurements on
+  a dedicated worker and waits for it to finish before disconnecting on shutdown.
+  Start the server with `python3 example/run_server.py`.
+- The default dependencies now include `pycomm3`, `PyYAML` and `xlogger-py`.
+  The existing `[config]` and `[status]` extras remain available.
+- The sample `format.json` defines eight Ethernet columns. Match the number
+  and order of fields to the actual controller output.
+
+### Fixed
+
+- Control commands such as `get_mode()` connect automatically on first use.
+  The connection remains open after measurement. Call `close()` locally or
+  `close_channel()` on a synchronous proxy when finished.
+- Column count, CSV syntax and type errors in TCP or FTP records no longer
+  prevent image saving. The selected record and reason are retained in
+  `result_lines` and `parse_error`. Ethernet timeouts report the incomplete
+  byte count and expected terminator.
+
 ## v0.1.1
 
 ### Documentation

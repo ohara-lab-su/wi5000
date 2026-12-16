@@ -1,4 +1,4 @@
-# wi5000 利用ガイド v0.1.1
+# wi5000 利用ガイド v0.2.0
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/)
 
@@ -13,19 +13,21 @@ KEYENCE WI-5000 で1回の検査を行い、合否・測定情報・画像を対
 | [出力項目を登録する](format.md) | FTP と Ethernet の列順をそれぞれ `format.json` に転記する |
 | [API を選ぶ](api.md) | 自動受信を含む測定、トリガーだけの操作、保存結果の再読込を区別する |
 
-**初めて使う場合は、まず本体のトリガー設定を確認してください。** 現行版は模擬通信で検証しています。実機の信号割付・結果ファイル形式・検査条件は接続先で確認が必要です。
+**初めて使う場合は、まず本体のトリガー設定を確認してください。** 実機の信号割付・結果ファイル形式・検査条件は接続先で確認が必要です。
 
-## v0.1.1 の使い方
+## v0.2.0 の使い方
 
-直接接続の例は `example/local/`、同期 gRPC の例は `example/` にあります。別 PC から操作する場合は装置 PC で `python3 example/server.py` を起動してください。接続先は `example/config_wi5000.yml`、画像名と結果の列順は `example/local/format.json` で指定します。
+直接接続の例は `example/local/`、同期 gRPC の例は `example/` にあります。別 PC から操作する場合は装置 PC で `python3 example/run_server.py` を起動してください。接続先は `example/config_wi5000.yml`、画像名と結果の列順は `example/local/format.json` で指定します。
 
 | 目的 | 呼び出し | トリガー |
 |---|---|---|
 | 新しい検査を行い保存 | `wi.meas(save_dir)` | 1回 |
+| 別スレッドで検査を開始 | `worker = WI5000ThreadCtrl(wi, logger=logger)` を作り `future = worker.meas(save_dir)` | 1回 |
 | 直前の画像を行列で取得 | `wi.get_last_measurement()` | なし |
 | 最新の保存記録を取得 | `wi.get_measurement_results(save_dir)` | なし |
 | 保存済み画像のパスを確認 | `wi.get_images(result=result)` | なし |
 
+同期版とスレッド版の測定はどちらか一方を実行します。スレッド版の結果は `future.result()` で取得します。
 [測定結果の読み分け](measurement.md) と [同期クライアントの設定](setup.md) にコード例があります。
 
 ```{toctree}

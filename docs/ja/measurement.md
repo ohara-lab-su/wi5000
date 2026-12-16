@@ -19,9 +19,12 @@ from wi5000.config import Config
 config = Config("example/config_wi5000.yml")
 logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
 wi = WI5000Ctrl(config=config, logger=logger)
-result = wi.meas(Path("example/local/results"))
-logger.info(f"Inspection passed = {result['result']}")
-images = wi.get_last_measurement()["images"]
+try:
+    result = wi.meas(Path("example/local/results"))
+    logger.info(f"Inspection passed = {result['result']}")
+    images = wi.get_last_measurement()["images"]
+finally:
+    wi.close()
 ```
 
 `meas()` は FTP 受信を準備し、必要なら運転モードへ移行して条件を適用します。トリガー受付後、画像の日時・累積番号・総合判定が一致する画像群と、有効な測定テキストを待ちます。TG 受付後の待ち時間は既定60秒です。
@@ -32,7 +35,10 @@ images = wi.get_last_measurement()["images"]
 
 ```python
 wi.set_meas_defaults(program=(1, 2), condition=1, delay_ms=10)
-result = wi.meas(Path("example/local/results"), delay_ms=0, limits=[(1, 8087, -0.01, 0.01)])
+try:
+    result = wi.meas(Path("example/local/results"), delay_ms=0, limits=[(1, 8087, -0.01, 0.01)])
+finally:
+    wi.close()
 ```
 
 | 引数 | 意味 |
@@ -51,9 +57,49 @@ result = wi.meas(Path("example/local/results"), delay_ms=0, limits=[(1, 8087, -0
 | 確認する内容 | 読み方 |
 |---|---|
 | 検査合否 | `result["result"]` は画像名の OK で True、NG で False。判定矛盾は例外 |
-| 現在の稼働状態 | `wi.is_busy()` は撮像中または処理中。コマンド処理を含む |
+| 測定結果の受信待ち | `wi.is_busy()` で確認。本体信号は `wi.get_measurement_status()` |
 | 完了の根拠 | `result["completion"]` の既定は `image_pair`、その他は `images`。接続済み `cip` 指定時は運転中かつ両 BUSY 解除も確認し末尾に `_and_idle` を追加 |
 | データ | `measurements` は測定値、`judgments` は数値判定、`hardware` は累積値、`metadata` は日時など |
+
+## 測定中の状態照会
+
+`is_busy()` は同じインスタンスの `meas()` が TG の受付後に結果を待つ間だけ
+`True` を返します。Ethernet（無手順）では最初の測定行を終端まで受信すると
+`False` に戻ります。画像との番号照合、保存、合否の確定はその後も続きます。
+Ethernet の結果出力を無効にした場合は、設定した画像と FTP 結果の取得まで待ちます。
+失敗時も待機を解除するため、完了と合否は `meas()` の戻り値で確認してください。
+
+直結では `WI5000Ctrl`、gRPC では同期 `DeviceProxy` を `WI5000ThreadCtrl` に渡します。
+どちらの `meas.py` も1回だけ測定を開始し、メインスレッドで結果待ちの変化を記録します。
+装置 PC ではサーバーの専用ワーカーが測定し、別の RPC で同じ測定の状態を返します。
+利用 PC の `future.result()` は画像と記録の転送が完了すると測定辞書を返します。
+
+別プロセスで起動した
+`example/local/is_busy.py` は新しいインスタンスを作るので、単独では `False` です。
+gRPC では同じサーバーに接続した別のクライアントから照会できます。
+
+同期版の `result = wi.meas(save_dir)` の代わりに、次の例を使うと1回測定します。
+`wi`、`logger`、`save_dir` は同期版と同じものを使います。
+結果待ち時間が短いと `True` を観測できない場合があります。
+
+```python
+from time import sleep
+
+from wi5000 import WI5000ThreadCtrl
+
+worker = WI5000ThreadCtrl(wi, logger=logger)
+try:
+    future = worker.meas(save_dir)
+    while not future.done():
+        logger.debug(f"Busy = {worker.is_busy()}")
+        sleep(0.01)
+    result = future.result()
+finally:
+    worker.shutdown()
+```
+
+`shutdown()` 後も `wi` から結果を取得できます。
+利用後は直結なら `wi.close()`、gRPC なら `wi.close_channel()` を呼びます。
 
 ## 同じ検査の結果を取り出す
 

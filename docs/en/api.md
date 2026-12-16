@@ -4,7 +4,13 @@
 
 [![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
 
-Import `WI5000Ctrl` from `wi5000`. Set `wi_ip` to the controller and `receiver_ip` to the local address used for control traffic and FTP reception. The control port is `port=8500`, the controller FTP port is `ftp_port=21` and the automatic receiver uses `receiver_port=2121`. Connection timeout defaults to five seconds. For individual Ethernet commands, call `connect()` first and `close()` in a `finally` block.
+Import `WI5000Ctrl` from `wi5000`. Set `wi_ip` to the controller and `receiver_ip` to the local address used for control traffic and FTP reception. The control port is `port=8500`, the controller FTP port is `ftp_port=21` and the automatic receiver uses `receiver_port=2121`. Connection timeout defaults to five seconds.
+
+For local use, the first control operation opens the connection. Calling
+`connect()` early is optional. Calling it again preserves unread records.
+Use the same instance from `trigger()` through result retrieval and call
+`close()` in a `finally` block when finished. Reading saved results and
+setting local defaults do not open a connection.
 
 ## Local and synchronous DeviceProxy behavior
 
@@ -51,7 +57,7 @@ Remote exception types can differ from local ones. Check the server's `server.lo
 | `meas(save_dir, …)` | Prepare receivers, send TG once, match images and save. See options below |
 | `start_measurement(cip=None)` | Enter run mode if necessary and wait for TG acceptance. Prepare receivers separately |
 | `trigger()` | Send TG directly. Calling this alongside meas requests an additional capture |
-| `is_busy(cip=None)` / `get_measurement_status(cip=None)` | Read activity as a boolean or get a dictionary with state, run, ready, busy and exposure_busy |
+| `is_busy(cip=None)` / `get_measurement_status(cip=None)` | Check for a pending result (hardware activity with explicit cip on direct connections) or read the hardware signals state, run, ready, busy and exposure_busy |
 | `set_trigger_enabled(enabled)` | Enable or inhibit all trigger inputs. Accepted inspections continue |
 | `set_all_measurement_outputs_enabled(enabled)` | Control images, results and terminal outputs together. Disabling clears output buffers |
 
@@ -86,12 +92,24 @@ result = wi.meas(
 
 See [Measurement settings](measurement.md) for `program`, `condition`, `delay_ms` and `limits`. The `timeout=60.0` argument specifies seconds after TG acceptance. Pass a connected CIPDriver as `cip` to check signals before and after capture. Set `remote_dir` to pull new images from a controller directory. This option cannot be combined with FTP result file reception.
 
-For a controller ER reply, inspect `WI5000Error.command` and `code`. Reception deadlines raise `TimeoutError`. Format errors or inconsistent judgments raise `ValueError`. Do not resend TG when acceptance is uncertain. The local and gRPC measurement, status and result examples each create one XLogger at startup and record operations and failures in a matching .log file. The default is INFO. Set log_level to "debug" on XLogger to trace polling and command names. Standalone plot_measurement.py logs to the console only.
+For a controller ER reply, inspect `WI5000Error.command` and `code`. Reception deadlines raise `TimeoutError`. A conflict between the parsed judgment and the images raises `ValueError`.
+If parsing fails, `result_lines` and `parse_error` retain the text and reason.
+Do not resend TG when acceptance is uncertain. The local and gRPC measurement, status and result examples each create one XLogger at startup and record operations and failures in a matching .log file. The default is INFO. Set log_level to "debug" on XLogger to trace polling and command names. Standalone plot_measurement.py logs to the console only.
 
 ## Which class handles each step?
 
-- `WI5000Ctrl` coordinates settings, reception, acquisition, matching and storage. It closes control connections it opens. A caller-owned connection stays open after success and closes on reception errors.
-- `WI5000Driver` distinguishes command replies from measurement records. Status signals use a separate EtherNet/IP connection. Omitting `cip` on a status query opens and closes a connection for that query. Close any connection you supply yourself.
+- `WI5000Ctrl` coordinates settings, reception, acquisition, matching and storage.
+  It keeps the connection open after a measurement. On detecting a broken
+  connection, it closes the socket and raises an exception. The next control
+  operation reconnects. Failed commands are never replayed automatically.
+- `WI5000ThreadCtrl(wi, logger=logger)` runs a local controller or synchronous
+  DeviceProxy on one worker. The server uses its own worker for acquisition
+  and handles status queries separately.
+  Its `meas()` takes the same arguments and returns a `Future`. Overlapping calls
+  raise `RuntimeError`. Check `is_busy()` for a pending record, `future.done()`
+  for completion and `future.result()` for the result or exception. Calling
+  `shutdown()` releases only the worker.
+- `WI5000Driver` distinguishes command replies from measurement records. Status signals use a separate EtherNet/IP connection. Omitting `cip` on `get_measurement_status()` opens and closes a connection for that query. Close any connection you supply yourself.
 - `WI5000FTPServer` receives files sent by the WI. `WI5000FTPClient` retrieves files from the controller's FTP server.
 - `WI5000Format` converts [mapped columns](format.md) into typed dictionary entries. Pass a logger at initialization to trace calls across these classes in one log.
 

@@ -1,4 +1,4 @@
-# wi5000 user guide v0.1.1
+# wi5000 user guide v0.2.0
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/)
 
@@ -13,19 +13,21 @@ Use Python to run a single KEYENCE WI-5000 inspection and save its decision, mea
 | [Map output columns](format.md) | Copy the FTP and Ethernet column orders into `format.json` separately |
 | [Choose an API](api.md) | Distinguish a complete measurement, a trigger request and offline retrieval |
 
-**Check the trigger settings on the controller before first use.** The current version has been tested with simulated communications. Verify the signal layout, file format and inspection settings on your instrument.
+**Check the trigger settings on the controller before first use.** Verify the signal layout, file format and inspection settings on your instrument.
 
-## Using v0.1.1
+## Using v0.2.0
 
-Direct connection examples live in `example/local/` and synchronous gRPC examples in `example/`. For remote control, start `python3 example/server.py` on the instrument PC. Configure endpoints in `example/config_wi5000.yml` and image names and record columns in `example/local/format.json`.
+Direct connection examples live in `example/local/` and synchronous gRPC examples in `example/`. For remote control, start `python3 example/run_server.py` on the instrument PC. Configure endpoints in `example/config_wi5000.yml` and image names and record columns in `example/local/format.json`.
 
 | Task | Call | Triggers |
 |---|---|---|
 | Run and save a new inspection | `wi.meas(save_dir)` | One |
+| Start an inspection on a worker | Create `worker = WI5000ThreadCtrl(wi, logger=logger)` and call `future = worker.meas(save_dir)` | One |
 | Read the latest image arrays | `wi.get_last_measurement()` | None |
 | Retrieve the latest saved record | `wi.get_measurement_results(save_dir)` | None |
 | Check saved image paths | `wi.get_images(result=result)` | None |
 
+Choose one measurement method per inspection. For threaded calls, retrieve the result with `future.result()`.
 See [reading results](measurement.md) and [synchronous client setup](setup.md) for examples.
 
 ```{toctree}
