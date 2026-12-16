@@ -2,7 +2,6 @@
 
 import logging
 from pathlib import Path
-from threading import Lock, get_ident
 from time import monotonic
 from typing import Any, Optional
 from uuid import uuid4
@@ -11,6 +10,7 @@ from grpc_frame.grpc_server import create_grpc_server
 
 from ..config import Config
 from ..wi5000_ctrl import WI5000Ctrl
+from ..wi5000_thread_ctrl import WI5000ThreadCtrl
 from .stream import WI5000ResultStream
 
 
@@ -23,8 +23,8 @@ class WI5000GrpcServer(WI5000Ctrl):
             config = Config()
         self._config = config
         self._root = Path(save_dir).resolve()
-        self._lock = Lock()
-        self._measuring_thread = None
+        # 同じ機器接続を使い、RPC 用の meas() に再入せず同期版を実行する。
+        self._worker = WI5000ThreadCtrl(super(), logger=self._logger)
         self._last_signals = None
 
     def meas(
@@ -44,12 +44,8 @@ class WI5000GrpcServer(WI5000Ctrl):
             f"== WI5000GrpcServer.meas(condition={condition}, delay_ms={delay_ms}, "
             f"program={program}, timeout={timeout}, remote_dir={remote_dir!r})",
         )
-        if not self._lock.acquire(blocking=False):
-            self._logger.warning("WI5000GrpcServer.meas rejected: already measuring")
-            raise RuntimeError("Measurement already in progress")
         try:
-            self._measuring_thread = get_ident()
-            result = super().meas(
+            future = self._worker.meas(
                 self._root,
                 condition=condition,
                 delay_ms=delay_ms,
@@ -59,6 +55,7 @@ class WI5000GrpcServer(WI5000Ctrl):
                 cip=cip,
                 remote_dir=remote_dir,
             )
+            result = future.result()
             run = Path(next(iter(result["image_paths"].values()))).parent.name
             self._logger.info(
                 f"WI5000GrpcServer.meas saved run={run}, "
@@ -73,9 +70,6 @@ class WI5000GrpcServer(WI5000Ctrl):
                 f"{type(exc).__name__}: {exc}",
             )
             raise
-        finally:
-            self._measuring_thread = None
-            self._lock.release()
 
     def get_measurement_results(self):
         """再測定せず、最新回の保存完了を確認する。"""
@@ -109,7 +103,7 @@ class WI5000GrpcServer(WI5000Ctrl):
 
     def start_ftp_server(self, save_dir=None, user=None, password=None, *, port=21):
         """測定内部では測定先、単独受信では専用フォルダーを使う。"""
-        if self._measuring_thread != get_ident():
+        if not self._worker.is_worker_thread():
             save_dir = self._ftp_folder()
             user = self._receiver_user
             password = self._receiver_password
@@ -127,7 +121,7 @@ class WI5000GrpcServer(WI5000Ctrl):
 
     def download_file(self, remote_path, save_path=None, *, configured=False):
         """取得したファイルの転送用識別子を返す。"""
-        if self._measuring_thread == get_ident():
+        if self._worker.is_worker_thread():
             return super().download_file(remote_path, save_path)
         target = self._ftp_folder() / "download"
         if configured:
@@ -144,14 +138,14 @@ class WI5000GrpcServer(WI5000Ctrl):
     def receive_file(self, timeout=None):
         """単独受信時は転送元を返し、測定内部では元の Path を使う。"""
         path = super().receive_file(timeout)
-        if self._measuring_thread == get_ident():
+        if self._worker.is_worker_thread():
             return path
         return [path.parent.name, path.name]
 
     def get_images(self, measurement_number=None, timeout=30.0, *, image_names=None):
         """FTP 受信した画像を指定順に返す。"""
         paths = super().get_images(measurement_number, timeout, image_names=image_names)
-        if self._measuring_thread == get_ident():
+        if self._worker.is_worker_thread():
             return paths
         return [[path.parent.name, path.name] for path in paths]
 
@@ -168,7 +162,7 @@ def wi5000_grpc_server(
 ):
     """WI-5000 の同期 gRPC サーバーを起動し、停止まで待つ。
 
-    起動だけでは機器に接続せず、測定も開始しない。認証と暗号化のない
+    待受開始前に本体に接続する。測定は開始しない。認証と暗号化のない
     サービスのため信頼できる隔離 LAN で使用する。
 
     Args:
@@ -236,6 +230,7 @@ def wi5000_grpc_server(
         if not port:
             raise RuntimeError(f"Cannot bind {address}")
         logger.info(f"WI5000 gRPC bind OK: {grpc_host}:{port}")
+        ctrl.connect()
         server.start()
         logger.info(f"WI5000 gRPC listening on {grpc_host}:{port}")
         server.wait_for_termination()
@@ -252,8 +247,8 @@ def wi5000_grpc_server(
                     server.stop(grace=5).wait()
                 finally:
                     # RPC のキャンセルで実機の測定処理は止まらない。接続の解放を待ち合わせる。
-                    with ctrl._lock:
-                        ctrl.close()
+                    ctrl._worker.shutdown()
+                    ctrl.close()
             except Exception as exc:
                 logger.error(
                     f"WI5000 gRPC shutdown failed: {type(exc).__name__}: {exc}"

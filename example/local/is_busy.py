@@ -1,4 +1,4 @@
-"""撮像中または処理中かを1回照会する。"""
+"""同じ WI5000Ctrl の結果待ちを照会する。単独起動時は未測定のため False。"""
 
 from pathlib import Path
 
@@ -16,7 +16,7 @@ if __name__ == "__main__":
         log_name=Path(__file__).with_suffix(".log"),
     )
     wi = WI5000Ctrl(config=config, logger=logger)
-    # 信号の内訳が必要なら、下の2行を次の2行に置き換える。
+    # 別プロセスの測定は見えない。本体信号を読む場合のみ EtherNet/IP が必要。
     # status = wi.get_measurement_status()
     # logger.info(f"Status = {status}")
     busy = wi.is_busy()

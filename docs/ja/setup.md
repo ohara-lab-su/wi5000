@@ -6,20 +6,37 @@
 
 ## 実行環境
 
-v0.1.0 は Python 3.9 以上を対象としています。リポジトリ直下で `python3 -m pip install '.[examples]'` を実行すると、サンプル用の XLogger と grpc-frame、状態照会用の pycomm3、表示用の Matplotlib をまとめて導入できます。基本制御だけなら `python3 -m pip install .`、状態照会も使う場合は `python3 -m pip install '.[status]'` を使います。
+Python 3.9 以上が必要です。
 
-リポジトリ直下で `export PYTHONPATH=src` を実行します。`python3` が使用する環境で `from x_logger import XLogger` を読み込めることを確認してください。サンプルの確認環境は Python 3.12.11、xlogger-py 0.3.0 です。状態照会には pycomm3、表示には Matplotlib が必要です。
+```bash
+pip install wi5000
+```
+
+通常のインストールには、状態照会用の `pycomm3`、YAML 設定用の `PyYAML`、
+ログ用の `xlogger-py` が含まれます。`is_busy()` は本体と通信しません。
+`get_measurement_status()` で本体信号を読む場合は EtherNet/IP を有効にしてください。
+
+| 用途 | インストール先 | コマンド |
+|---|---|---|
+| 直前の画像を配列で取得（NumPy、Pillow） | 装置 PC | `pip install 'wi5000[images]'` |
+| 直接接続で測定・表示（`example/local/meas.py`） | 装置 PC | `pip install 'wi5000[images]' matplotlib` |
+| gRPC サーバーとクライアント（画像取得を含む） | 装置 PC と利用 PC | `pip install 'wi5000[grpc]'` |
+| gRPC で測定・表示を含む全サンプル | サンプルを実行する PC | `pip install 'wi5000[examples]'` |
+
+手元のソースを使う場合は、サンプルを実行する Python 環境でリポジトリ直下から
+`pip install .` を実行します。全サンプル用の依存関係も導入する場合は
+`pip install '.[examples]'` を使います。
 
 ## 接続設定
 
-ローカル測定、状態照会、gRPC サーバー、クライアントは起動時に `example/config_wi5000.yml` を読みます。初期化時に `config` を渡すと、IP・ポートを含む設定一式に Config の値が使われます。YAML で省略した項目も Config の既定値になります。直接引数を使う場合は `config` を省略してください。接続先を変更したら該当プロセスを再起動してください。YAML のみを追加するには `python3 -m pip install '.[config]'` を使います。`.[examples]` と `.[grpc]` にも PyYAML が含まれます。
+ローカル測定、状態照会、gRPC サーバー、クライアントは起動時に `example/config_wi5000.yml` を読みます。初期化時に `config` を渡すと、IP・ポートを含む設定一式に Config の値が使われます。YAML で省略した項目も Config の既定値になります。直接引数を使う場合は `config` を省略してください。接続先を変更したら該当プロセスを再起動してください。
 
 - `SERVER_HOST` は gRPC 待受先、`SERVER_IP` は利用 PC から見た接続先です。`SERVER_PORT` は共通です。`TIMEOUT` は RPC の期限（秒）で、null は無期限です。
 - `WI_IP`、`WI_PORT`、`WI_TIMEOUT` は本体の無手順通信に使います。`WI_DELIMITER` は行終端（CR または CRLF）、`FTP_ENCODING` は FTP の文字コードです。`FTP_PORT` は本体からファイルを取得するときの本体側ポートです。
 - `RECEIVER_IP` は装置 PC の送信元・受信 IP です。`RECEIVER_PORT`、`RECEIVER_USER`、`RECEIVER_PASSWORD` は WI からの FTP 受信用です。利用 PC には認証情報を配布せず、gRPC とログの項目だけを置けます。
 - `FORMAT_FILE` は YAML からの相対パスです。出力列は引き続き `local/format.json` に定義します。
 
-以下は起動済みのサーバーに対する状態照会です。装置 PC にも状態照会用の pycomm3 が必要です。
+以下は起動済みのサーバーに対する状態照会です。同じサーバーの `meas()` が結果待ちかどうかを取得します。
 
 ```python
 from wi5000.config import Config
@@ -64,7 +81,6 @@ from wi5000.config import Config
 config = Config("example/config_wi5000.yml")
 logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
 wi = WI5000Ctrl(config=config, logger=logger)
-wi.connect()
 try:
     logger.info(f"Echo = {wi.echo()}, controller time = {wi.get_controller_time()}")
     logger.info(f"Mode = {wi.get_mode()}")
@@ -76,13 +92,25 @@ finally:
 
 本体ユーザーズマニュアル 96M16364 の 3-4～3-5、6-6、6-13～6-14、8-2～8-4、9-6、9-17、9-20 を参照してください。
 
+## 直結の実行例
+
+`python3 example/local/get_mode.py` は撮像せずモードだけを確認します。
+以下はどれも実機にトリガーを1回送ります。1回の検査には1つだけ選んでください。
+保存先は `example/local/results/` 以下の日時フォルダーです。
+
+| 目的 | コマンド |
+|---|---|
+| 同期測定 | `python3 src/wi5000/wi5000_ctrl.py` |
+| 測定中に結果待ちを照会 | `python3 src/wi5000/wi5000_thread_ctrl.py` |
+| 測定中に状態を照会し、取得画像を描画 | `python3 example/local/meas.py` |
+
 ## gRPC で測定して利用 PC で画像を見る
 
-両方の PC でリポジトリ直下から `python3 -m pip install '.[examples]'` を実行します。WI 本体の外部トリガーと出力設定を確認してから、装置側でサーバーを起動します。以下のうち撮像するのは `meas.py` だけです。ローカル例との重複実行に注意してください。
+両方の PC でサンプルの実行環境を準備します。WI 本体の外部トリガーと出力設定を確認してから、装置側でサーバーを起動します。以下のうち撮像するのは `meas.py` だけです。ローカル例との重複実行に注意してください。
 
 | 場所と操作 | コマンド |
 |---|---|
-| 装置側 Mac で起動 | `python3 example/server.py` |
+| 装置側 Mac で起動 | `python3 example/run_server.py` |
 | 利用 PC で1回測定して保存・表示 | `python3 example/meas.py` |
 | 利用 PC で状態照会 | `python3 example/is_busy.py` |
 | 利用 PC で最新回を再取得 | `python3 example/get_measurement_results.py` |
@@ -90,7 +118,11 @@ finally:
 
 既定は同一 PC 用の `127.0.0.1:50051` です。別 PC で使う場合はYAML の `SERVER_HOST` と `SERVER_IP` に、利用 PC から届く Mac の IP を設定します。認証・暗号化がないため信頼できる隔離 LAN 内に限定してください。WI から Mac への FTP 送信先 `192.168.10.30:2121` は独立した設定です。
 
-装置 PC の画面と `server.log` に設定ファイル、接続先、待受開始、状態の変化、測定番号・合否・所要時間、転送件数・容量、エラー、停止を記録します。日付が変わった後の最初の出力でログを切り替え、過去30世代を保持します。待受開始時点では WI 本体への接続は未確認です。送出完了後の保存結果は利用 PC 側で確認してください。
+装置 PC の画面と `server.log` に設定ファイル、接続先、待受開始、状態の変化、測定番号・合否・所要時間、転送件数・容量、エラー、停止を記録します。日付が変わった後の最初の出力でログを切り替え、過去30世代を保持します。
+
+サーバーは起動時に WI との制御用 TCP 接続を確立してから要求を受け付けます。
+接続に失敗すると起動を中止します。クライアントが終了しても接続は維持されます。
+送出完了後の保存結果は利用 PC 側で確認してください。
 
 `SERVER_LOG_DIR` に既存のディレクトリを指定します。相対パスは YAML 基準です。省略、`null`、指定先が存在しない場合は、起動時のカレントディレクトリに `server.log` を作成します。
 

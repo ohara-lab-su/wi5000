@@ -6,20 +6,38 @@
 
 ## Environment
 
-v0.1.0 requires Python 3.9 or later. Run `python3 -m pip install '.[examples]'` from the repository root to install grpc-frame, XLogger, pycomm3 for status queries and Matplotlib for the viewer. Use `python3 -m pip install .` for basic control or `python3 -m pip install '.[status]'` to include status queries.
+Requires Python 3.9 or later.
 
-Run `export PYTHONPATH=src` from the repository root. Check that your `python3` environment can import `from x_logger import XLogger`. Local example tests used Python 3.12.11 and xlogger-py 0.3.0. Status queries use pycomm3. The viewer uses Matplotlib.
+```bash
+pip install wi5000
+```
+
+The default installation includes `pycomm3` for status queries, `PyYAML` for
+configuration and `xlogger-py` for logging. `is_busy()` needs no device connection.
+Enable EtherNet/IP for hardware queries via `get_measurement_status()`.
+
+| Task | Computer | Command |
+|---|---|---|
+| Retrieve the latest image arrays (NumPy and Pillow) | Instrument PC | `pip install 'wi5000[images]'` |
+| Measure and display locally (`example/local/meas.py`) | Instrument PC | `pip install 'wi5000[images]' matplotlib` |
+| Run the gRPC server and client with image support | Both computers | `pip install 'wi5000[grpc]'` |
+| Run all examples, including measurement and display over gRPC | Each computer running the examples | `pip install 'wi5000[examples]'` |
+
+To install from a local checkout, run `pip install .` from the repository root
+in the Python environment you use for the examples. Use
+`pip install '.[examples]'` to include dependencies for all examples.
 
 ## Connection settings
 
-The local measurement and status scripts, gRPC server and clients read `example/config_wi5000.yml` at startup. When you pass `config`, its settings take precedence over all corresponding arguments, including IP addresses and ports. Fields omitted from YAML use Config defaults. Omit `config` to use direct arguments. Restart the affected process after editing. Use `python3 -m pip install '.[config]'` for YAML support alone. Both `.[examples]` and `.[grpc]` include PyYAML.
+The local measurement and status scripts, gRPC server and clients read `example/config_wi5000.yml` at startup. When you pass `config`, its settings take precedence over all corresponding arguments, including IP addresses and ports. Fields omitted from YAML use Config defaults. Omit `config` to use direct arguments. Restart the affected process after editing.
 
 - `SERVER_HOST` is the gRPC bind address and `SERVER_IP` is the address the client connects to. Both use `SERVER_PORT`. The RPC deadline `TIMEOUT` is in seconds. Use null for no deadline.
 - `WI_IP`, `WI_PORT` and `WI_TIMEOUT` configure controller commands. Use `WI_DELIMITER` for CR or CRLF and `FTP_ENCODING` for the FTP encoding. `FTP_PORT` is the controller port for retrieving stored files.
 - `RECEIVER_IP` is the instrument computer's source and receive address. `RECEIVER_PORT`, `RECEIVER_USER` and `RECEIVER_PASSWORD` configure incoming FTP transfers. Keep credentials on the instrument computer. The client only needs gRPC and logging settings.
 - `FORMAT_FILE` resolves relative to the YAML file. Output columns remain in `local/format.json`.
 
-The following status query requires a running server and pycomm3 on the instrument PC.
+The following query uses a running server. It checks whether
+`meas()` on that server is waiting for a result.
 
 ```python
 from wi5000.config import Config
@@ -64,7 +82,6 @@ from wi5000.config import Config
 config = Config("example/config_wi5000.yml")
 logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
 wi = WI5000Ctrl(config=config, logger=logger)
-wi.connect()
 try:
     logger.info(f"Echo = {wi.echo()}, controller time = {wi.get_controller_time()}")
     logger.info(f"Mode = {wi.get_mode()}")
@@ -76,13 +93,25 @@ finally:
 
 See WI-5000 user manual 96M16364, sections 3-4–3-5, 6-6, 6-13–6-14, 8-2–8-4, 9-6, 9-17 and 9-20.
 
-## Measure over gRPC and view images on the client
+## Run a local example
 
-Run `python3 -m pip install '.[examples]'` from the repository root on both computers. Check external triggering and controller outputs before starting the server. Only the measurement command below triggers an inspection. Running the local measurement example as well triggers a second inspection.
+Use `python3 example/local/get_mode.py` to check the mode without triggering.
+Each command below triggers once. Choose one per inspection. Results go into
+a timestamped directory under `example/local/results/`.
 
 | Task | Command |
 |---|---|
-| Start on the instrument Mac | `python3 example/server.py` |
+| Measure synchronously | `python3 src/wi5000/wi5000_ctrl.py` |
+| Query pending status during measurement | `python3 src/wi5000/wi5000_thread_ctrl.py` |
+| Query status during measurement and display images | `python3 example/local/meas.py` |
+
+## Measure over gRPC and view images on the client
+
+Prepare the example environment on both computers. Check external triggering and controller outputs before starting the server. Only the measurement command below triggers an inspection. Running the local measurement example as well triggers a second inspection.
+
+| Task | Command |
+|---|---|
+| Start on the instrument Mac | `python3 example/run_server.py` |
 | Measure once, save and display on the client | `python3 example/meas.py` |
 | Query status on the client | `python3 example/is_busy.py` |
 | Retrieve the latest run again | `python3 example/get_measurement_results.py` |
@@ -90,7 +119,12 @@ Run `python3 -m pip install '.[examples]'` from the repository root on both comp
 
 The default `127.0.0.1:50051` works on one computer. For separate computers, set both `SERVER_HOST` and `SERVER_IP` in the YAML file to the Mac address reachable by the client. Use only a trusted isolated LAN because the service has no authentication or encryption. The instrument sends FTP data separately to `192.168.10.30:2121`.
 
-The instrument PC logs the configuration path, endpoints, listener startup, state changes, measurement number, inspection decision, duration, transfer counts and sizes, errors and shutdown to the console and `server.log`. The first entry after midnight rotates the log. Up to 30 backups are retained. Listener startup does not confirm a WI connection. Check the client for local save completion after the server finishes sending.
+The instrument PC logs the configuration path, endpoints, listener startup, state changes, measurement number, inspection decision, duration, transfer counts and sizes, errors and shutdown to the console and `server.log`. The first entry after midnight rotates the log. Up to 30 backups are retained.
+
+The server opens the WI control connection before accepting requests.
+If it cannot connect, startup fails. The connection stays open across
+client sessions.
+Check the client for local save completion after the server finishes sending.
 
 Set `SERVER_LOG_DIR` to an existing directory. Relative paths resolve from the YAML file. If the setting is omitted, null or points to a missing directory, the server writes `server.log` in the working directory used to launch it.
 

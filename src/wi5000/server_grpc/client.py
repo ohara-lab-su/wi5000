@@ -65,6 +65,8 @@ class WI5000GrpcClient(GrpcClient):
                 raise RuntimeError(f"WI-5000 server API missing: {name}")
             if name in vars(WI5000GrpcClient):
                 vars(self).pop(name, None)
+        # 測定中のポーリングは状態変化だけを起動側で記録する。
+        self._raw_is_busy._frame_silent = True
         self._local = WI5000Ctrl(logger=self._logger, log_level=log_level)
         if config is None:
             config = Config()
@@ -76,7 +78,7 @@ class WI5000GrpcClient(GrpcClient):
         super().close()
 
     def is_busy(self, cip: Optional[Any] = None) -> bool:
-        """装置 PC の EtherNet/IP で照会する。"""
+        """同じサーバーで進行中の測定が結果待ちかを照会する。"""
         return self._raw_is_busy()
 
     def get_measurement_status(self, cip: Optional[Any] = None) -> Dict[str, Any]:

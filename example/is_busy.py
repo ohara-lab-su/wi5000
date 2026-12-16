@@ -1,4 +1,4 @@
-"""撮像中または処理中かを1回照会する。"""
+"""同じサーバーで実行中の meas() が結果待ちかを1回照会する。"""
 
 from pathlib import Path
 
@@ -17,7 +17,7 @@ if __name__ == "__main__":
     )
     wi = DeviceProxy("WI5000Ctrl", config=config, logger=logger)
     try:
-        # 信号の内訳が必要なら、下の2行を次の2行に置き換える。
+        # 本体信号を読む場合のみ EtherNet/IP が必要。
         # status = wi.get_measurement_status()
         # logger.info(f"Status = {status}")
         busy = wi.is_busy()

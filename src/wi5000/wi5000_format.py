@@ -45,25 +45,43 @@ class WI5000Format:
         self.separator = separator
 
     def parse(self, line: str, number: int) -> Optional[Dict[str, Any]]:
-        """1行を分類する。他の測定番号なら None、列ずれや不正値なら例外を返す。"""
+        """別の測定番号なら None、解析できない行は理由だけを返す。"""
         self._logger.debug(f"== WI5000Format.parse(number={number})")
         fields = self.fields
         if not line.strip():
             raise ValueError("Empty measurement record")
         if not fields:
+            self._logger.info(f"Unmapped measurement text: {line}")
             return {}
-        if '"' in line:
-            row = next(csv.reader([line], delimiter=self.separator, strict=True))
-        else:
-            row = line.split(self.separator)
-        if len(row) != len(fields):
-            raise ValueError(f"Expected {len(fields)} columns, received {len(row)}")
-        values = dict(zip(fields, row))
-        if "hardware.total_measurements" in values:
-            if int(values["hardware.total_measurements"]) != number:
-                return None
+        try:
+            if '"' in line:
+                row = next(csv.reader([line], delimiter=self.separator, strict=True))
+            else:
+                row = line.split(self.separator)
+            values = dict(zip(fields, row))
+            counter = values.get("hardware.total_measurements")
+            # 列数が違う場合は、本体標準の10桁の測定番号が読めたときだけ別回を除外する。
+            if counter is not None:
+                counter = counter.strip()
+                standard_counter = len(counter) == 10 and counter.isdecimal()
+                if len(row) == len(fields) or standard_counter:
+                    if int(counter) != number:
+                        return None
+            if len(row) != len(fields):
+                raise ValueError(f"Expected {len(fields)} columns, received {len(row)}")
+            return self._parse_values(values)
+        except (csv.Error, ValueError) as exc:
+            # 列の対応が不確かな場合は一部の値だけを測定結果に混ぜない。
+            self._logger.warning(
+                f"WI5000Format.parse: {exc}. Unverified measurement text: {line}"
+            )
+            return {"parse_error": str(exc)}
+
+    def _parse_values(self, values: Dict[str, str]) -> Dict[str, Any]:
+        """列定義と一致した行の全項目を変換する。"""
         result = {"hardware": {}, "metadata": {}, "measurements": {}, "judgments": {}}
-        for field, value in values.items():
+        for field, raw in values.items():
+            value: Any = raw
             group, key = field.split(".", 1)
             if group == "hardware":
                 value = int(value)

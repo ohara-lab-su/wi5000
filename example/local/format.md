@@ -12,9 +12,40 @@ WI の自動命名で `_IMG_` と最終の `_OK.bmp` または `_NG.bmp` の間�
 |---|---|---|
 | ［画像出力］で出力先を FTP にする | 設定した全 BMP | 画像は `fields` に書かない。`image_names` の全項目を待つ |
 | ［FTP］ | 選択した測定値、判定値などを並べた結果ファイル | `ftp.enabled: false`。結果ファイルの到着を待たず、解析もしない |
-| ［Ethernet（無手順）］ | 制御用 TCP 接続に出力される測定テキスト | `ethernet.enabled: true`。1行を待つ。`fields: []` なので原文のみを採用 |
+| ［Ethernet（無手順）］ | 制御用 TCP 接続に出力される測定テキスト | `ethernet.enabled: true`。カンマ区切りの1行8列を解析し、原文も保存 |
 
-これはサンプルの設定である。現在の実機の出力一覧、列順、FTP 結果ファイルの実名や内容は未確認。本体の設定を自動取得する機能はない。両画面ともマニュアル上の初期設定では出力項目が空になっている。
+［Ethernet（無手順）］の［対象選択］で、次の順に出力を有効にする。
+1～7列目は［システム変数］、8列目は［判定値］から選ぶ。
+
+| 列 | WI の項目 | `ethernet.fields` |
+|---|---|---|
+| 1 | 測定回数 | `hardware.total_measurements` |
+| 2 | OK 回数 | `hardware.total_ok` |
+| 3 | NG 回数 | `hardware.total_ng` |
+| 4 | 測定時間 | `metadata.measurement_time_ms` |
+| 5 | トリガー間隔 | `metadata.trigger_interval_ms` |
+| 6 | 日時 | `metadata.datetime` |
+| 7 | 実行条件 No. | `metadata.condition` |
+| 8 | 総合判定 | `judgments.overall` |
+
+`result["hardware"]["total_measurements"]` と画像の番号を照合し、
+`result["judgments"]["overall"]` と画像の OK／NG を照合する。
+受信原文は `result["result_lines"]` に残る。ツールの測定値はこの8列に含めていない。
+本体の出力順は自動取得できないため、変更時は `ethernet.fields` も合わせる。
+
+**列数は受信原文で確認してください。** 配布例では日時を1列として扱い、
+ツール測定値は含めていません。実機で受信した次の行は12列です。
+
+```text
+0000000062,0000000000,0000000062,0000015.6,0000532.0,26,12,16,17,41,50,00
+```
+
+6～11列目は日時の各成分と考えられます。末尾の `00` がどの項目かは
+本体の出力一覧と照合してください。8列設定では原文と `parse_error` を保存し、
+`measurements` は空になります。まず原文だけを見る場合は `ethernet.enabled` を
+`true` のまま `ethernet.fields` を `[]` にします。列を確定したら各列に1つずつ
+キーを指定します。日時が6列なら `metadata.year`、`metadata.month`、`metadata.day`、
+`metadata.hour`、`metadata.minute`、`metadata.second` のように分けます。
 
 **FTP の結果ファイルを Python の測定値に使う場合は `ftp.enabled` を `true` にし、`result_source` を `"ftp"` にする。** WI が Ethernet にも測定行を出すなら `ethernet.enabled` も `true` にする。画像を FTP に指定しただけでは、どちらの測定テキストも有効にならない。
 
@@ -24,7 +55,7 @@ WI の自動命名で `_IMG_` と最終の `_OK.bmp` または `_NG.bmp` の間�
 2. 出力一覧を上からたどり、チェックの入った項目が実際に作る列を順に `ftp.fields` に書く。チェックを外して出力を停止した項目は除く。［保存先フォルダー名］は WI の設定で、`ftp.filename` には Mac に届いたファイル名を選ぶパターンを書く。
 3. ［Ethernet（無手順）］でも出力する場合は、同画面の［対象選択］と［データ区切り］を確認し、`ethernet.fields` と `ethernet.separator` に転記する。FTP と同じ項目・同じ順なら同じ配列を両方に書く。FTP の設定は Ethernet にコピーされない。
 4. 両画面の［ツール非実行時の結果出力］を確認する。［出力しない］では列が欠けることがある。［「0」を出力する］なら列位置を保てるが、実測値ゼロと非実行の区別がつかない。非実行時のゼロを合格の根拠にしない。
-5. [meas.py](meas.py) は `WI5000Ctrl(format_file=Path(__file__).with_name("format.json"), ...)` で設定を指定し、`meas()` のたびに読み込む。保存後は [get_measurement_results.py](get_measurement_results.py) で合否・各項目・原文を確認できる。再読込ではトリガーを発行しない。
+5. [meas.py](meas.py) は `config_wi5000.yml` の `FORMAT_FILE` で設定を指定し、`meas()` のたびに読み込む。保存後は [get_measurement_results.py](get_measurement_results.py) で合否・各項目・原文を確認できる。再読込ではトリガーを発行しない。
 
 ### 項目とキーの対応表
 
@@ -42,7 +73,7 @@ WI の自動命名で `_IMG_` と最終の `_OK.bmp` または `_NG.bmp` の間�
 | システム変数 → NG 回数 | `hardware.total_ng` | int。10桁の累積 NG 回数 |
 | システム変数 → 測定時間 | **`metadata.measurement_time_ms`** | float。ms |
 | システム変数 → トリガー間隔 | **`metadata.trigger_interval_ms`** | float。ms |
-| システム変数 → 日時 | `metadata.datetime` | str。YYMMDDHHMMSS の12桁 |
+| システム変数 → 日時 | `metadata.datetime` | str。日時が1列の場合。複数列なら列ごとにキーを指定 |
 | システム変数 → 実行条件 No. | `metadata.condition` | str。例は `"03"`。本体照会の `result["condition"]` は整数 |
 | 文字列 → 任意の固定文字列 | `metadata.label` | str。独立した列にした場合のみ |
 
@@ -138,13 +169,31 @@ Ethernet（無手順）では、WI が制御用 TCP 接続に出力した測定�
 
 FTP を採用しても、Ethernet が有効なら測定行を終端まで受信して列定義と照合する。採用しない TCP 行は `other_lines` に入る。Ethernet を無効にした場合は、既に到着したデータを回収するが、未着の測定行は待たない。`meas()` 後に利用者が同じ行をもう一度 `recv()` する必要はない。
 
-FTP は WI から Mac の [WI5000FTPServer](../../src/wi5000/wi5000_ftp_server.py) に転送する。Ethernet を採用した場合は、対象ファイルの転送完了と名前を確認して保存し、本文は解析しない。FTP 採用時は本文を行ごとに読み、空行を除き、対象の測定に一致する1行を選ぶ。現在のサーバーは `STOR` による新規保存、1ファイル最大16 MiB に対応する。`APPE` による追記、同名上書き、複数行にまたがる1レコードには対応しない。SD2 の画像を取りに行く `remote_dir` と FTP の結果受信は併用できない。
+FTP は WI から Mac の [WI5000FTPServer](../../src/wi5000/wi5000_ftp_server.py) に転送する。
+`ftp.enabled` が真なら、採用元にかかわらず対象ファイルの本文を行ごとに読み、
+空行を除いて対象の測定に一致する1行を選ぶ。Ethernet 採用時は FTP の値を辞書に合成しない。
+現在のサーバーは `STOR` による新規保存、1ファイル最大16 MiB に対応する。`APPE` による追記、同名上書き、複数行にまたがる1レコードには対応しない。SD2 の画像を取りに行く `remote_dir` と FTP の結果受信は併用できない。
+
+画像と測定テキストの到着順は問わない。`meas()` は `image_names` の全画像を確認し、
+有効な経路ごとに1行を確認する。`hardware.total_measurements` があれば画像の番号と照合する。
+TG 受付後の待ち時間は全経路で共通。画像が揃っても必要な行が届かなければ、
+測定番号と受信待ちの経路を `run.log` に記録し、結果を確定せずに終了する。
 
 ## 5. 保存内容と切り分け
 
+TCP と FTP のどちらでも、1行の列数が違う、CSV を分割できない、数値に変換できない
+といった場合は、原文と理由を警告に表示する。採用経路の原文は
+`result["result_lines"]`、理由は `result["parse_error"]` に残る。
+`fields: []` は解析を省く指定なので、エラーにせず原文を表示する。
+
+この場合、画像の保存・描画は継続し、合否は画像名から取得する。
+テキスト由来の4つの辞書は空のままにする。列数が違うときも、指定位置で読めた
+10桁の測定番号が画像と異なる行は除外する。番号を確認できない原文は未照合として扱う。
+候補が複数ある場合や、解析済みの総合判定が画像と矛盾する場合は確定しない。
+
 - [meas.py](meas.py) の保存先は `example/local/results/<実行日時>/`。成功時の `measurement.json` は Python が作成する。適用した設定は `result["output_config"]`、FTP の対象ファイル名は `result["ftp_file"]`（FTP 結果受信時）に残る。受信原本は同じディレクトリで確認できる。後で format.json を編集しても、保存済みの辞書は再解析されない。
 - 初めて列順を確かめるときは、対象の経路を採用して `fields: []` とし、1行だけ届く条件で原文を確認する。FTP ファイルに複数行あるなら原本を先に確認し、`hardware.total_measurements` の位置を定義する。番号がないと複数行から目的の回を選べない。
-- 文字数が変わっても、区切りと列数が合えば読み取れる。列数不一致はエラーだが、同じ型の列を入れ替えた場合は検出できない。実行条件や検査設定を切り替えたら、有効な列と順序を再確認する。
+- 文字数が変わっても、区切りと列数が合えば読み取れる。同じ型の列を入れ替えた場合は検出できない。実行条件や検査設定を切り替えたら、有効な列と順序を再確認する。
 - 画像だけ届いて処理が終わらない場合は、WI 側の各出力の有無、`enabled`、行終端、FTP ファイル名を確認する。両画面とも出力バッファーがあふれると出力が間引かれる場合がある。受信失敗は不合格を意味しない。再実行すると新しい測定になる。
 
 ## 根拠

@@ -4,18 +4,20 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wi5000"
-version = "0.1.0"
+version = "0.2.0"
 description = "Control a KEYENCE WI-5000 locally or over gRPC and retrieve inspection results and images."
 readme = "README.md"
 requires-python = ">=3.9"
 keywords = ["KEYENCE", "WI-5000", "inspection", "metrology"]
+dependencies = ["pycomm3", "PyYAML", "xlogger-py"]
 
 [project.optional-dependencies]
-config = ["PyYAML"]
+# 従来の wi5000[config] と wi5000[status] の指定を引き続き受け付ける。
+config = []
+status = []
 images = ["numpy", "Pillow"]
-status = ["pycomm3"]
-grpc = ["numpy", "Pillow", "PyYAML", "grpc-frame>=0.5.11", "xlogger-py"]
-examples = ["numpy", "Pillow", "PyYAML", "xlogger-py", "pycomm3", "matplotlib", "grpc-frame>=0.5.11"]
+grpc = ["numpy", "Pillow", "grpc-frame>=0.5.11"]
+examples = ["numpy", "Pillow", "grpc-frame>=0.5.11", "matplotlib"]
 
 [project.urls]
 Documentation = "https://ohara-lab-su.github.io/wi5000/en/"

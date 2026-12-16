@@ -4,6 +4,44 @@
 
 [![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
 
+## v0.2.0
+
+### 追加
+
+- `WI5000ThreadCtrl` に直結の `WI5000Ctrl` または同期 `DeviceProxy` を渡すと、
+  測定中に状態を照会できます。`meas()` が返す `Future` から結果と例外を取得します。
+  同じワーカーで処理中の測定がある場合、次の測定要求は拒否されます。
+- 撮像せずにモードを確認する `example/local/get_mode.py` と、
+  同期版・スレッド版のクラスファイルを直接実行して1回測定する例を追加しました。
+
+### 変更
+
+- 引数なしの `is_busy()` は、同じ制御インスタンスの `meas()` が TG 受付後に
+  結果を待っている間だけ `True` を返します。Ethernet の測定行を受信すると
+  画像保存中でも `False` に戻ります。本体信号の取得には `get_measurement_status()` を使います。
+- gRPC サーバーは起動時に機器に接続し、専用ワーカーで測定します。
+  終了時は測定の終了を待ってから切断します。起動コマンドは `python3 example/run_server.py` です。
+- `pycomm3`、`PyYAML`、`xlogger-py` を標準の依存関係に含めました。
+  従来の `[config]` と `[status]` の指定も引き続き使えます。
+- `format.json` の例に Ethernet 測定行の8列を定義しました。
+  本体が実際に出力する列数と順序に合わせて設定してください。
+
+### 修正
+
+- `get_mode()` などの無手順操作で初回に自動接続し、測定後も接続を再利用します。
+  直結では利用後に `close()`、同期プロキシでは `close_channel()` を呼びます。
+- TCP・FTP の測定行で列数、CSV の書式、型が合わないときも画像の保存を続けます。
+  採用した行の原文は `result_lines`、原因は `parse_error` に残ります。
+  Ethernet 受信のタイムアウト時は未終端のバイト数と想定する終端を表示します。
+
+## v0.1.1
+
+### ドキュメント
+
+- README のインストール手順を `pip install wi5000` に統一しました。gRPC、直接接続のサンプル、状態照会、画像表示に必要な追加パッケージは、セットアップガイドに実行する PC 別にまとめました。
+- README に、撮像せずに `get_mode()` で接続を確認する例を追加しました。直前の測定結果を取得する例では、同じ PC 上のサーバーの IP アドレスとポートを `DeviceProxy` に直接指定するようにしました。
+- 測定ガイドと直接接続のサンプル説明書では、インストール済みのパッケージを使い、`PYTHONPATH` を指定せずに実行する手順に変更しました。
+
 ## v0.1.0
 
 ### 追加
