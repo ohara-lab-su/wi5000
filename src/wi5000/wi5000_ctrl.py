@@ -333,6 +333,7 @@ class WI5000Ctrl:
         cip を明示した場合のみ、本体の撮像中・処理中信号を照会する。
         """
         if cip is None:
+            # 測定中も別スレッドから照会できるよう、制御用ロックを取らずに読む。
             busy = self._waiting_for_result
             self._logger.debug(f"== WI5000Ctrl.is_busy() waiting for result={busy}")
             return busy
@@ -558,6 +559,7 @@ class WI5000Ctrl:
                     or status["exposure_busy"]
                 ):
                     raise RuntimeError(f"Not ready to trigger: {status}")
+            # 前回の未読行や行の断片があると、今回の結果として取り込むおそれがある。
             if self._driver.has_pending_data():
                 raise RuntimeError("Unread data before trigger")
             self.trigger()
@@ -577,7 +579,10 @@ class WI5000Ctrl:
         """トリガーを1回送り、設定した画像と測定情報を同じ日時フォルダーに保存する。
 
         外部 Ethernet トリガー、自動命名、毎回出力で使用する。
-        format_file の image_names は待ち受ける画像を指定し、撮像回数は変更しない。
+        format.json の image_names は WI の自動命名で _IMG_ と _OK.bmp または
+        _NG.bmp の間にある識別名を大文字で列挙する。既定は ["HEIGHT", "CONTRAST"]。
+        撮像回が付く場合は HEIGHT_1 など数字まで合わせる。任意名・空リスト・重複は
+        ValueError になる。リストの長さは待ち受ける枚数で、本体の撮像回数は変更しない。
         全画像と、enabled が真の各経路で測定テキスト1行が揃うまで待つ。
         同期実行する。別スレッドで実行する場合は WI5000ThreadCtrl に委譲する。
         fields が空でも受信は必要。識別できた測定番号は画像の番号と照合する。
@@ -596,6 +601,7 @@ class WI5000Ctrl:
 
         Returns:
             result は合格 True、不合格 False。判定不明や通信失敗は例外。
+            fields は設定した名前に対応する文字列の辞書。日時の6列は連結する。
             採用した測定行の原文は result_lines に残す。列数、CSV、型の不一致時は
             parse_error に理由を残し、テキストの値を使わず画像名で合否を判定する。
             measurement_number は本体の測定番号、image_paths は画像名と保存先の辞書。
@@ -613,6 +619,7 @@ class WI5000Ctrl:
             delay_ms = self._default_delay_ms
         if limits is None:
             limits = self._default_limits
+            # 同じツール番号でも検査設定が変わると判定対象が異なるため、既定の閾値を流用しない。
             if limits and program != self._default_program:
                 raise ValueError("Specify limits or [] for a different program")
         self._validate_measurement_settings(condition, delay_ms, program, limits)
@@ -621,6 +628,7 @@ class WI5000Ctrl:
         if self._ftp_server is not None:
             raise RuntimeError("FTP receiver already active")
         try:
+            # 測定途中で format.json が編集されても、受信と保存には開始時の定義を使う。
             config, layouts = self._meas_config()
         except Exception as exc:
             self._logger.error(f"WI5000Ctrl.meas failed ({type(exc).__name__}): {exc}")
@@ -636,6 +644,7 @@ class WI5000Ctrl:
         self._logger.info(f"Output directory: {directory}")
         try:
             with self._control_lock:
+                # 今回の処理中や失敗後に、前回の画像を今回の結果として返さない。
                 self._last_measurement = None
                 self.connect()
                 result = self._meas_capture(
@@ -654,6 +663,7 @@ class WI5000Ctrl:
                 snapshot = None
                 if Image is not None:
                     snapshot = self._meas_snapshot(result)
+                # 読込側は measurement.json の存在で保存完了を判断するため、書き終えてから改名する。
                 pending = directory / "measurement.json.tmp"
                 pending.write_text(
                     json.dumps(result, ensure_ascii=False, indent=2),
@@ -751,7 +761,7 @@ class WI5000Ctrl:
             )
         elif lines and not any(
             result.get(key)
-            for key in ("hardware", "metadata", "measurements", "judgments")
+            for key in ("fields", "hardware", "metadata", "measurements", "judgments")
         ):
             self._logger.info(f"Unmapped measurement text: {lines}")
         self._logger.info(
@@ -765,6 +775,7 @@ class WI5000Ctrl:
         folders = [p for p in root.glob("????????_??????_??????") if p.is_dir()]
         if not folders:
             raise FileNotFoundError(f"測定記録がありません。{root}")
+        # 最新のフォルダーを先に決め、保存途中でも過去の成功回にさかのぼらない。
         folder = max(folders)
         record = folder / "measurement.json"
         if not record.is_file():
@@ -783,6 +794,7 @@ class WI5000Ctrl:
                 "HEIGHT": result["height_path"],
                 "CONTRAST": result["contrast_path"],
             }
+        # 過去の記録は測定時の画像名で照合する。旧形式では保存済みのパスの順を使う。
         names = result.get("output_config", {}).get("image_names", list(paths))
         WI5000FTPServer.validate_image_names(names)
         if set(names) != set(paths):
@@ -816,6 +828,7 @@ class WI5000Ctrl:
         config = {}
         if self._format_file is not None:
             config = json.loads(Path(self._format_file).read_text(encoding="utf-8"))
+        # 画像名は WI の自動命名と照合する識別子。テキスト列のように任意の別名を付けられない。
         names = config.setdefault("image_names", ["HEIGHT", "CONTRAST"])
         WI5000FTPServer.validate_image_names(names)
         if self._result_source is not None:
@@ -858,6 +871,7 @@ class WI5000Ctrl:
     ) -> Dict[str, Any]:
         """受信準備を済ませてから1回だけトリガーを送り、画像を照合する。"""
         if remote_dir is None:
+            # WI が撮像後すぐに FTP 転送を始めても受けられるよう、TG より先に待ち受ける。
             if not self._receiver_user or self._receiver_password is None:
                 raise ValueError("Specify receiver_user and receiver_password")
             self.start_ftp_server(
@@ -891,9 +905,11 @@ class WI5000Ctrl:
                     )
             clock = self.get_controller_time()
             if remote_dir is not None:
+                # 本体から取得する場合は、TG 前から保存されていたファイルを候補から除く。
                 previous = {PurePosixPath(p).name for p in self.list_files(remote_dir)}
             else:
                 try:
+                    # 直接転送では TG 前に届いたファイルを検出したら、撮像せずに止める。
                     early = self.receive_file(timeout=0)
                 except TimeoutError:
                     pass
@@ -904,6 +920,7 @@ class WI5000Ctrl:
             started = datetime.now().astimezone().isoformat(timespec="milliseconds")
             begin = monotonic()
             self.start_measurement(cip)
+            # 受付後の待ち時間は全経路で共有し、画像やテキストの到着ごとに延長しない。
             self._waiting_for_result = True
             deadline = monotonic() + timeout
             (directory / "run.log").write_text(
@@ -920,6 +937,7 @@ class WI5000Ctrl:
                 remaining = deadline - monotonic()
                 if remaining <= 0:
                     raise TimeoutError("Measurement deadline reached")
+                # 完全な行が届いた時点で is_busy() を解除する。画像の保存と合否の確定はこの後。
                 self._driver.buffer_measurement(remaining)
                 self._waiting_for_result = False
                 self._logger.info("Ethernet measurement line received")
@@ -937,6 +955,7 @@ class WI5000Ctrl:
                     config["image_names"],
                 )
             elapsed = monotonic() - begin
+            # 両方の取得経路で全画像の日時・測定番号・判定を照合済みなので、先頭から共通値を読む。
             match = WI5000FTPServer.IMAGE_NAME.fullmatch(paths[0].name)
             stamp, number, _, verdict = match.groups()
             self._logger.info(
@@ -947,6 +966,7 @@ class WI5000Ctrl:
                 self._waiting_for_result = False
             if verdict.upper() not in ("OK", "NG"):
                 raise ValueError("Missing inspection judgment")
+            # 画像名の総合判定を使い、テキストにも総合判定があれば照合する。数値の 0 は合格。
             passed = verdict.upper() == "OK"
             overall = output["judgments"].get("overall")
             if overall is not None and passed != (overall == 0):
@@ -1007,6 +1027,7 @@ class WI5000Ctrl:
         )
         output = {
             "result_source": source,
+            "fields": {},
             "hardware": {},
             "metadata": {},
             "measurements": {},
@@ -1014,6 +1035,7 @@ class WI5000Ctrl:
             "result_lines": [],
             "other_lines": [],
         }
+        # FTP の値を採用する場合も、有効な TCP 測定行を次の命令に持ち越さない。
         if config["ethernet"]["enabled"]:
             self._logger.info(f"Waiting for Ethernet measurement line {number}")
             try:
@@ -1035,11 +1057,13 @@ class WI5000Ctrl:
             else:
                 output["other_lines"].append(line)
         else:
+            # TCP 出力が無効なら、既に届いた完全な行だけを回収し、新しい行は待たない。
             output["other_lines"] = self._driver.get_buffered_measurement_lines()
             if not config["ftp"]["enabled"]:
                 output["result_source"] = None
 
         if config["ftp"]["enabled"]:
+            # ここで扱う FTP 設定は測定テキスト用。画像の転送は既に完了している。
             pattern = config["ftp"]["filename"]
             self._logger.info(f"Waiting for FTP measurement {number}: {pattern}")
             try:
@@ -1180,7 +1204,10 @@ class WI5000Ctrl:
     ) -> Tuple[Path, ...]:
         """自動転送された画像の保存先を出力設定順で返す。
 
-        image_names は FTP 受信時の画像種別と撮像回。既定は HEIGHT、CONTRAST。
+        FTP 受信時の image_names には WI の自動命名に含まれる HEIGHT、CONTRAST を
+        大文字で指定する。既定はこの順の2枚。撮像回が付く場合は HEIGHT_1 のように
+        数字も含める。任意名・空リスト・重複は指定できない。result 指定時は保存済みの
+        設定順を使い、image_names は参照しない。
 
         result に meas または get_measurement_results の戻り値を渡すと、
         ファイルの存在を確認して保存先を Path のタプルで返す。画像行列は読み込まない。
@@ -1251,6 +1278,9 @@ if __name__ == "__main__":
         wi.close()
 
     logger.info(f"Inspection passed = {result['result']}")
+    logger.info(f"Measurement number = {result['measurement_number']}")
+    for key, value in result.get("fields", {}).items():
+        logger.info(f"{key} = {value}")
     if result["measurements"]:
         logger.info(f"Measurements = {result['measurements']}")
     for line in result["result_lines"]:

@@ -20,6 +20,9 @@ if __name__ == "__main__":
     images = wi.get_images(result=result)
 
     logger.info(f"Inspection passed = {result['result']}")
+    logger.info(f"Measurement number = {result['measurement_number']}")
+    for key, value in result.get("fields", {}).items():
+        logger.info(f"{key} = {value}")
     logger.info(f"Hardware counters = {result['hardware']}")
     logger.info(f"Metadata = {result['metadata']}")
     if result["measurements"]:

@@ -1,4 +1,4 @@
-# wi5000 v0.2.0
+# wi5000 v0.2.1
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](README.md) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](README.ja.md)
 
@@ -40,8 +40,37 @@ until you call `close()`. In setup mode the controller returns `'SETUP_MODE'`.
 1. Follow [connection and controller setup](docs/en/setup.md). Select normal capture and external Ethernet triggering. Enable automatically named image output on every inspection. With internal triggering, switching to run mode starts acquisition.
 2. Check [config_wi5000.yml](example/config_wi5000.yml). The example connects to the WI at `192.168.10.20:8500`. The WI sends images by FTP to the instrument PC at `192.168.10.30:2121`. Passing `config=` gives the whole configuration precedence, including defaults for omitted settings. Omit it to supply IP addresses directly.
 3. Match [format.json](example/local/format.json) to the controller outputs. The example waits for HEIGHT, CONTRAST and one TCP record.
-   The example expects eight columns with one date/time field. Check the raw record if the count differs.
+   List text columns in WI output order separately in `ethernet.fields` and
+   `ftp.fields`. The example maps 12 columns to seven items because `日時` spans
+   six columns from year to second. Read the cumulative count as a zero-padded
+   string from `result["fields"]["累積測定回数"]` or as an integer from
+   `result["hardware"]["total_measurements"]`.
    For images alone, set both `ethernet.enabled` and `ftp.enabled` to `false`. See [column order and image names](docs/en/format.md).
+
+## Copy `image_names` from WI filenames
+
+**Each entry in `image_names` must match a WI image identifier.** Enable
+automatic naming under Display/Output Settings → Image Output. Copy the part
+between `_IMG_` and the final `_OK.bmp` or `_NG.bmp` into
+[format.json](example/local/format.json) in uppercase.
+
+| Filename sent by the WI | Entry in `image_names` |
+|---|---|
+| `261216_190227_0000000069_IMG_HEIGHT_NG.bmp` | `HEIGHT` |
+| `261216_190227_0000000069_IMG_CONTRAST_NG.bmp` | `CONTRAST` |
+
+For these two images, use the default setting.
+
+```json
+{ "image_names": ["HEIGHT", "CONTRAST"] }
+```
+
+Include any capture suffix exactly as written, such as `HEIGHT_1`. An empty
+list, duplicates, aliases such as `"surface"` and lowercase names such as
+`"height"` raise `ValueError`. Text columns in `fields` can have custom names.
+
+The list length determines how many images Python waits for. It leaves the WI
+capture count unchanged. Each `meas()` call sends a single trigger.
 
 ## Run the examples
 

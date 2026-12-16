@@ -1,4 +1,4 @@
-# wi5000 利用ガイド v0.2.0
+# wi5000 利用ガイド v0.2.1
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/)
 
@@ -15,7 +15,14 @@ KEYENCE WI-5000 で1回の検査を行い、合否・測定情報・画像を対
 
 **初めて使う場合は、まず本体のトリガー設定を確認してください。** 実機の信号割付・結果ファイル形式・検査条件は接続先で確認が必要です。
 
-## v0.2.0 の使い方
+## v0.2.1 の出力設定
+
+[受信書式](format.md) で2種類の名前を確認してください。
+テキストの `fields` には WI の出力順で好きな列名を書けます。
+画像の `image_names` には WI の自動命名に含まれる `HEIGHT`、`CONTRAST` などを転記します。
+配布例では1回の検査で画像2枚とテキスト1行を受け取り、12列を7項目に整理します。
+
+## 測定と結果の取得
 
 直接接続の例は `example/local/`、同期 gRPC の例は `example/` にあります。別 PC から操作する場合は装置 PC で `python3 example/run_server.py` を起動してください。接続先は `example/config_wi5000.yml`、画像名と結果の列順は `example/local/format.json` で指定します。
 

@@ -60,6 +60,9 @@ if __name__ == "__main__":
         wi.close_channel()
 
     logger.info(f"Inspection passed = {result['result']}")
+    logger.info(f"Measurement number = {result['measurement_number']}")
+    for key, value in result.get("fields", {}).items():
+        logger.info(f"{key} = {value}")
     if result["measurements"]:
         logger.info(f"Measurements = {result['measurements']}")
     for line in result["result_lines"]:

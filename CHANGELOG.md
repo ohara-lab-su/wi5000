@@ -4,6 +4,27 @@
 
 [![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
 
+## v0.2.1
+
+### Added
+
+- Use WI labels or custom names in output order in `ethernet.fields` and
+  `ftp.fields` in `format.json`. Use `null` to skip a column. Existing qualified
+  keys still work.
+- `meas()` saves strings from the selected source in `result["fields"]`.
+  Local and gRPC examples display the measurement number and named values
+  after measurement and when reopening a saved record.
+
+### Changed
+
+- A timestamp (`日時`) spanning six columns from year to second now counts
+  as one item. The example maps 12 columns to seven items. It stores cumulative
+  inspection, OK and NG counts as integers in `hardware`. If the WI sends the
+  overall judgment, insert `総合判定` at its position in the list.
+- The [format guide](docs/en/format.md) shows how to copy `image_names` from
+  automatic WI filenames and when the image set is complete. Image identifiers
+  must match the WI filenames.
+
 ## v0.2.0
 
 ### Added

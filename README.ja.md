@@ -1,4 +1,4 @@
-# wi5000 v0.2.0
+# wi5000 v0.2.1
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](README.md) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](README.ja.md)
 
@@ -40,8 +40,35 @@ Python の対話環境から、撮像せずに本体のモードを確認でき�
 1. [接続と本体設定](docs/ja/setup.md) に従い、通常撮像・外部 Ethernet トリガー、画像の毎回出力・自動命名を確認します。内部トリガーでは運転移行だけで撮像が始まります。
 2. [config_wi5000.yml](example/config_wi5000.yml) を確認します。例では装置 PC から WI の `192.168.10.20:8500` に接続し、WI から装置 PC の `192.168.10.30:2121` に FTP で画像を送ります。`config=` 指定時は省略項目の既定値を含む設定一式が優先されます。IP を直接渡す場合は `config` を省略します。
 3. [format.json](example/local/format.json) を本体出力に合わせます。配布例は HEIGHT、CONTRAST と TCP 測定行1行を待ちます。
-   設定例は日時を1列とする8列構成です。実際の列数が異なる場合は、受信原文を確認してください。
+   テキスト列の名前は `ethernet.fields` と `ftp.fields` にそれぞれ本体の出力順で並べます。
+   配布例では `日時` が年から秒までの6列に対応し、7項目で12列を読み取ります。
+   累積測定回数は `result["fields"]["累積測定回数"]` でゼロ埋めを保った文字列、
+   `result["hardware"]["total_measurements"]` で整数として取得できます。
    画像だけなら `ethernet.enabled` と `ftp.enabled` を両方 `false` にします。[列順と画像名の設定](docs/ja/format.md)
+
+## 画像名 `image_names` は WI のファイル名から転記する
+
+**`image_names` に任意の名前は使えません。** WI の［表示 / 出力設定］→［画像出力］で
+［自動命名］を使い、BMP 名の `_IMG_` と末尾の `_OK.bmp` または `_NG.bmp` の間を
+大文字で [format.json](example/local/format.json) に書きます。
+
+| WI が送ったファイル名 | `image_names` に書く値 |
+|---|---|
+| `261216_190227_0000000069_IMG_HEIGHT_NG.bmp` | `HEIGHT`（高さ） |
+| `261216_190227_0000000069_IMG_CONTRAST_NG.bmp` | `CONTRAST`（コントラスト） |
+
+この2枚を待つ場合は、次の既定値を使います。
+
+```json
+{ "image_names": ["HEIGHT", "CONTRAST"] }
+```
+
+撮像回が付く場合は `HEIGHT_1` のように数字まで含めます。空の配列、重複、
+`"高さ"` や `"height"` は `ValueError` になります。テキスト列の `fields` には
+独自の名前を付けられます。
+
+配列の長さが受信を待つ枚数です。WI の撮像回数は変わらず、`meas()` が送る
+トリガーは1回です。
 
 ## 実行
 

@@ -133,6 +133,7 @@ class WI5000FTPServer:
         self._logger.info(f"== WI5000FTPServer.get_measurement_data(number={number})")
         while True:
             path = self.receive_file(timeout=max(0, deadline - monotonic()))
+            # 結果ファイルの指定がワイルドカードでも、画像をテキストとして読まない。
             if path.suffix.lower() == ".bmp" or not path.match(spec["filename"]):
                 continue
             if not parse:
@@ -147,6 +148,7 @@ class WI5000FTPServer:
                 values = layout.parse(row, number)
                 if values is not None:
                     matches.append((row, values))
+            # 複数行のファイルでは、画像と対応する候補を1行に絞れた場合だけ採用する。
             if len(matches) > 1:
                 raise ValueError("Ambiguous FTP results for one trigger")
             if matches:
@@ -211,12 +213,14 @@ class WI5000FTPServer:
                     measurement_number is None or int(match[2]) == measurement_number
                 ):
                     stamp, number, name, verdict = match.groups()
+                    # 到着順が前後しても、別の測定や異なる判定の画像を組み合わせない。
                     group = groups.setdefault((stamp, number, verdict.upper()), {})
                     name = name.upper()
                     if name not in image_names or name in group:
                         raise ValueError(f"Unexpected image: {path.name}")
                     group[name] = path
                     if len(group) == len(image_names):
+                        # 呼び出し側が画像名とパスを対応付けられるよう、設定順に並べ直す。
                         paths = tuple(group[key] for key in image_names)
                         for item in paths:
                             received.remove(item)
@@ -224,6 +228,7 @@ class WI5000FTPServer:
                 if monotonic() >= deadline and timeout > 0:
                     raise TimeoutError(f"Incomplete images for {measurement_number}")
         finally:
+            # 画像より先に届いた結果ファイルなどを元の順で戻す。extendleft は順序を反転する。
             self._pending.extendleft(reversed(received))
 
     def stop(self) -> None:
@@ -331,6 +336,7 @@ class WI5000FTPServer:
                         try:
                             reply(result)
                         finally:
+                            # 完了応答を送れなかった場合も、保存を完了したファイルは受信側に通知する。
                             if result.startswith("226 "):
                                 name = posixpath.basename(path)
                                 self._files.put_nowait(self._save_dir / name)
@@ -387,6 +393,7 @@ class WI5000FTPServer:
                         return "426 Stopped"
                     complete = True
                 finally:
+                    # 中断や容量超過で残った断片が、次の同名ファイルの保存を妨げないようにする。
                     if not complete:
                         destination.unlink(missing_ok=True)
                 self._logger.info(f"WI5000FTPServer._store saved {destination}")

@@ -61,6 +61,23 @@ The head reference distance is 18 mm. The Z range is ±0.7 mm in standard mode a
 | What confirmed completion? | `result["completion"]` is `image_pair` for the default selection and `images` otherwise. With a connected `cip`, the controller must also be running with both busy signals off, adding the suffix `_and_idle` |
 | Where are the values? | `measurements` holds measurements, `judgments` numeric decisions, `hardware` counters and `metadata` timestamps and similar information |
 
+## Read values by column name
+
+`meas()` returns strings in `result["fields"]` under the names in the
+[format configuration](format.md). The example includes no tool values, so
+`measurements` can be empty even when `hardware` contains the cumulative
+counts and `metadata` contains the timestamp.
+
+```python
+for name, value in result.get("fields", {}).items():
+    logger.info(f"{name} = {value}")
+if result.get("parse_error"):
+    logger.warning(f"{result['parse_error']} {result['result_lines']}")
+```
+
+`get_measurement_results()` reads the original saved record. Changing
+`format.json` does not add `fields` to earlier records.
+
 ## Querying a pending measurement
 
 `is_busy()` returns `True` while `meas()` on the same controller waits for a

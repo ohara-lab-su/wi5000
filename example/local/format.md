@@ -4,7 +4,29 @@
 
 たとえば WI が3列を `0000000126,+0.025,0` と出力する場合、1列目が累積測定回数、2列目が平均高さ H、3列目が総合判定だと分かるのは、WI でその順に設定したからである。Python はこの順序を `fields` から読み、`result["measurements"]["mean_h"]` などの名前で値を返す。
 
-WI の自動命名で `_IMG_` と最終の `_OK.bmp` または `_NG.bmp` の間に入る項目を、`format.json` の `image_names` に出力順で設定します。既定は `["HEIGHT", "CONTRAST"]` です。撮像回が付く場合は `["HEIGHT_1", "CONTRAST_1", "HEIGHT_2"]` のように実際の表記に合わせます。日時・測定番号・判定が一致する全指定項目を待ちます。不足はタイムアウトとなり、指定漏れがあると後続の画像を取り逃がす場合があります。設定は本体へ送信されません。複数回撮像用の追加トリガーは送りません。
+## 画像名 `image_names` は WI のファイル名から転記する
+
+**`image_names` に任意の名前は使えません。** WI の［表示 / 出力設定］→［画像出力］で
+［自動命名］を使い、BMP 名の `_IMG_` と末尾の `_OK.bmp` または `_NG.bmp` の間を
+大文字で [format.json](format.json) に書きます。
+
+| WI が送ったファイル名 | `image_names` に書く値 |
+|---|---|
+| `261216_190227_0000000069_IMG_HEIGHT_NG.bmp` | `HEIGHT`（高さ） |
+| `261216_190227_0000000069_IMG_CONTRAST_NG.bmp` | `CONTRAST`（コントラスト） |
+
+この2枚を待つ場合は、次の既定値を使います。
+
+```json
+{ "image_names": ["HEIGHT", "CONTRAST"] }
+```
+
+撮像回が付く場合は `HEIGHT_1` のように数字まで含めます。空の配列、重複、
+`"高さ"` や `"height"` は `ValueError` になります。テキスト列の `fields` には
+独自の名前を付けられます。
+
+配列の長さが受信を待つ枚数です。WI の撮像回数は変わらず、`meas()` が送る
+トリガーは1回です。
 
 ## 1. 現在の設定で受け取るもの
 
@@ -12,40 +34,55 @@ WI の自動命名で `_IMG_` と最終の `_OK.bmp` または `_NG.bmp` の間�
 |---|---|---|
 | ［画像出力］で出力先を FTP にする | 設定した全 BMP | 画像は `fields` に書かない。`image_names` の全項目を待つ |
 | ［FTP］ | 選択した測定値、判定値などを並べた結果ファイル | `ftp.enabled: false`。結果ファイルの到着を待たず、解析もしない |
-| ［Ethernet（無手順）］ | 制御用 TCP 接続に出力される測定テキスト | `ethernet.enabled: true`。カンマ区切りの1行8列を解析し、原文も保存 |
+| ［Ethernet（無手順）］ | 制御用 TCP 接続に出力される測定テキスト | `ethernet.enabled: true`。カンマ区切りの1行を解析し、原文も保存 |
 
-［Ethernet（無手順）］の［対象選択］で、次の順に出力を有効にする。
-1～7列目は［システム変数］、8列目は［判定値］から選ぶ。
+### WI の出力順に名前を並べる
 
-| 列 | WI の項目 | `ethernet.fields` |
-|---|---|---|
-| 1 | 測定回数 | `hardware.total_measurements` |
-| 2 | OK 回数 | `hardware.total_ok` |
-| 3 | NG 回数 | `hardware.total_ng` |
-| 4 | 測定時間 | `metadata.measurement_time_ms` |
-| 5 | トリガー間隔 | `metadata.trigger_interval_ms` |
-| 6 | 日時 | `metadata.datetime` |
-| 7 | 実行条件 No. | `metadata.condition` |
-| 8 | 総合判定 | `judgments.overall` |
+本体の［対象選択］で出力を有効にした項目を上から順に書きます。
+TCP は `ethernet.fields`、FTP のテキストは `ftp.fields` に設定します。
+順番を変えたら名前を移動し、項目を追加したら同じ位置に名前を挿入します。
+番号は不要です。設定は Python 側で使い、本体には送信しません。
 
-`result["hardware"]["total_measurements"]` と画像の番号を照合し、
-`result["judgments"]["overall"]` と画像の OK／NG を照合する。
-受信原文は `result["result_lines"]` に残る。ツールの測定値はこの8列に含めていない。
-本体の出力順は自動取得できないため、変更時は `ethernet.fields` も合わせる。
+次は配布例の `ethernet` 内の `fields` です。
 
-**列数は受信原文で確認してください。** 配布例では日時を1列として扱い、
-ツール測定値は含めていません。実機で受信した次の行は12列です。
-
-```text
-0000000062,0000000000,0000000062,0000015.6,0000532.0,26,12,16,17,41,50,00
+```json
+{
+  "fields": [
+    "累積測定回数",
+    "累積OK回数",
+    "累積NG回数",
+    "測定時間",
+    "トリガー間隔",
+    "日時",
+    "実行条件No."
+  ]
+}
 ```
 
-6～11列目は日時の各成分と考えられます。末尾の `00` がどの項目かは
-本体の出力一覧と照合してください。8列設定では原文と `parse_error` を保存し、
-`measurements` は空になります。まず原文だけを見る場合は `ethernet.enabled` を
-`true` のまま `ethernet.fields` を `[]` にします。列を確定したら各列に1つずつ
-キーを指定します。日時が6列なら `metadata.year`、`metadata.month`、`metadata.day`、
-`metadata.hour`、`metadata.minute`、`metadata.second` のように分けます。
+測定番号69の受信例では、7項目が12列で届いています。
+
+```text
+0000000069,0000000000,0000000069,0000015.3,0000532.0,26,12,16,19,02,27,00
+```
+
+本体の［測定回数］［OK回数］［NG回数］は、それぞれ `累積測定回数`、`累積OK回数`、
+`累積NG回数` と記載します。3つとも本体のハードウェアパラメーターで、
+整数値は `result["hardware"]` の `total_measurements`、`total_ok`、`total_ng` に入ります。
+`measurements` には測定ツールの値だけが入ります。
+
+- `result["fields"]["累積測定回数"]` は文字列 `"0000000069"` です。
+  整数は `result["hardware"]["total_measurements"]`、画像名の番号は
+  `result["measurement_number"]` で取得できます。
+- `日時` は1列でも、年・月・日・時・分・秒の2桁ずつの6列でも1項目として書きます。
+  この例では `result["fields"]["日時"]` は `"261216190227"` です。
+- 末尾の `00` は本体の実行条件番号と一致するため、この例では `実行条件No.` としています。
+  本体で総合判定も選んだ場合だけ、その位置に `"総合判定"` を追加します。
+
+自由な名前も使えます。例えば `["累積測定回数", "左端の高さ", null, "右端の高さ"]`
+なら、2列目を `result["fields"]["左端の高さ"]` で取り出し、3列目を読み飛ばします。
+出力自体を外した場合は配列からも削除します。同じ名前は重複できません。
+`fields` の値は文字列です。数値変換が必要なツール値には従来の
+`measurements.mean_h` などを使えます。設定変更は次の測定から反映されます。
 
 **FTP の結果ファイルを Python の測定値に使う場合は `ftp.enabled` を `true` にし、`result_source` を `"ftp"` にする。** WI が Ethernet にも測定行を出すなら `ethernet.enabled` も `true` にする。画像を FTP に指定しただけでは、どちらの測定テキストも有効にならない。
 
@@ -59,7 +96,9 @@ WI の自動命名で `_IMG_` と最終の `_OK.bmp` または `_NG.bmp` の間�
 
 ### 項目とキーの対応表
 
-`fields` の要素は `分類.キー名` という文字列。分類は次の4種類に限定される。キー名は Mac 側で決める。下表の太字の名前にはプログラム固有の処理がある。同じ配列に同じ名前を2回書けない。複数ツールで同じ項目を測る場合は `measurements.tool01_mean_h`、`measurements.tool02_mean_h` のように分ける。
+下表は型変換や画像との照合に使う従来の書き方です。
+累積測定回数、累積OK回数、累積NG回数、測定時間、トリガー間隔、日時、実行条件No.、総合判定は
+画面名でも同じ分類に入ります。画面名と対応する分類名を両方指定すると重複になります。
 
 | WI で選択する項目 | fields に書く例 | Python での型と意味 |
 |---|---|---|
@@ -73,7 +112,7 @@ WI の自動命名で `_IMG_` と最終の `_OK.bmp` または `_NG.bmp` の間�
 | システム変数 → NG 回数 | `hardware.total_ng` | int。10桁の累積 NG 回数 |
 | システム変数 → 測定時間 | **`metadata.measurement_time_ms`** | float。ms |
 | システム変数 → トリガー間隔 | **`metadata.trigger_interval_ms`** | float。ms |
-| システム変数 → 日時 | `metadata.datetime` | str。日時が1列の場合。複数列なら列ごとにキーを指定 |
+| システム変数 → 日時 | `metadata.datetime` | str。1列または6列の日時を1項目として扱う |
 | システム変数 → 実行条件 No. | `metadata.condition` | str。例は `"03"`。本体照会の `result["condition"]` は整数 |
 | 文字列 → 任意の固定文字列 | `metadata.label` | str。独立した列にした場合のみ |
 

@@ -26,6 +26,7 @@ class Config:
     対応する設定全体が直接引数より優先される。ファイルの変更は再生成時に反映する。
     """
 
+    # SERVER_HOST は装置 PC の待受先、SERVER_IP は利用 PC から見た接続先。
     SERVER_HOST = "127.0.0.1"
     SERVER_IP = "127.0.0.1"
     SERVER_PORT = 50051
@@ -34,6 +35,7 @@ class Config:
     WI_PORT = 8500
     WI_TIMEOUT = 5.0
     WI_DELIMITER = "CR"
+    # FTP_* は WI からファイルを取得する設定、RECEIVER_* は WI からの転送を受ける設定。
     FTP_PORT = 21
     FTP_USER = "anonymous"
     FTP_PASSWORD = ""
@@ -83,6 +85,7 @@ class Config:
                 except LookupError as exc:
                     raise ValueError("FTP_ENCODING が不正です。") from exc
             elif key in ("FORMAT_FILE", "SERVER_LOG_DIR"):
+                # 起動ディレクトリが異なる場合も、同じ YAML から同じ設定やログを参照する。
                 value = (path.parent / Path(value).expanduser()).resolve()
             elif key == "LOGGER_LEVEL" and value.upper() not in (
                 "DEBUG",
