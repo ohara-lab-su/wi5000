@@ -34,32 +34,29 @@ if __name__ == "__main__":
     )
     wi = DeviceProxy("WI5000Ctrl", config=config, logger=logger)
     worker = WI5000ThreadCtrl(wi, logger=logger)
-    try:
-        # 測定前に設定を確認する例。装置 PC の共有接続をそのまま使う。
-        # check_settings(wi, logger)
-        # 両経路を有効にした場合、採用元だけを変更できる。
-        # wi.set_result_source("ftp")
-        save_dir = Path(__file__).parent / "results"
-        # 事前設定の例。登録済みの検査設定・ツール番号・単位を確認してから使う。
-        # wi.set_meas_defaults(program=(1, 2), condition=1, delay_ms=10)
-        # 判定公差の例（ツール1、平均高さH、下限、上限）。本体の設定を書き換える。
-        # future = worker.meas(save_dir, limits=[(1, 8087, -0.01, 0.01)])
-        # meas はいずれか1行だけ実行する。明示した項目は事前設定より優先する。
-        # future = worker.meas(save_dir, condition=1, delay_ms=10)
-        future = worker.meas(save_dir)
-        # 結果行の受信後も画像転送・保存が続くので、終了は Future で確認する。
-        previous = None
-        while not future.done():
-            busy = worker.is_busy()
-            if busy != previous:
-                logger.info(f"Busy = {busy}")
-                previous = busy
-            sleep(0.01)
-        result = future.result()
-        last = wi.get_last_measurement()
-    finally:
-        worker.shutdown()
-        wi.close_channel()
+    # 測定前に設定を確認する例。装置 PC の共有接続をそのまま使う。
+    # check_settings(wi, logger)
+    # 両経路を有効にした場合、採用元だけを変更できる。
+    # wi.set_result_source("ftp")
+    save_dir = Path(__file__).parent / "results"
+    # 事前設定の例。登録済みの検査設定・ツール番号・単位を確認してから使う。
+    # wi.set_meas_defaults(program=(1, 2), condition=1, delay_ms=10)
+    # 判定公差の例（ツール1、平均高さH、下限、上限）。本体の設定を書き換える。
+    # future = worker.meas(save_dir, limits=[(1, 8087, -0.01, 0.01)])
+    # meas はいずれか1行だけ実行する。明示した項目は事前設定より優先する。
+    # future = worker.meas(save_dir, condition=1, delay_ms=10)
+    future = worker.meas(save_dir)
+    # 結果行の受信後も画像転送・保存が続くので、終了は Future で確認する。
+    previous = None
+    while not future.done():
+        busy = worker.is_busy()
+        if busy != previous:
+            logger.info(f"Busy = {busy}")
+            previous = busy
+        sleep(0.01)
+    worker.shutdown()
+    result = future.result()
+    last = wi.get_last_measurement()
 
     logger.info(f"Inspection passed = {result['result']}")
     logger.info(f"Measurement number = {result['measurement_number']}")

@@ -4,6 +4,29 @@
 
 [![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/en/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.en.html)
 
+## v0.2.3
+
+- Moved the synchronous client from `client.py` to `sync_client.py`.
+  If you imported the old module directly, use the existing public import
+  `from wi5000.server_grpc import WI5000GrpcClient`.
+- `is_busy(cip=True)` reads hardware signals on the host controlling the
+  instrument in both local and remote use. Omit the argument to check whether
+  a result is pending. Use `cip=True` for remote signal checks and pass a
+  connected CIPDriver only for direct access.
+- Status and measurement-start operations bind directly to the public
+  `WI5000Ctrl` methods. Measurement exclusion, results, destination
+  handling, and transfers retain their behavior.
+- The gRPC examples leave channel management to the transport.
+- Added `AsyncWI5000GrpcClient`. With `async_mode=True`, use the same
+  `config=`, image reconstruction, client-side saving and run selection as
+  the synchronous client. Await device operations to receive results.
+- Run `python -m wi5000.install-pyi` with your IDE's Python after installation
+  to update [DeviceProxy Factory completion](docs/en/setup.md) for both
+  synchronous and asynchronous calls using `WI5000Ctrl` or `wi5000`.
+- The `grpc` and `examples` extras now require `device-proxy-factory>=0.0.2`.
+  Base dependencies, the synchronous default, measurements and transfers
+  are unchanged.
+
 ## v0.2.2
 
 ### Changed

@@ -39,6 +39,28 @@ The local measurement and status scripts, gRPC server and clients read `example/
 - `RECEIVER_IP` is the instrument computer's source and receive address. `RECEIVER_PORT`, `RECEIVER_USER` and `RECEIVER_PASSWORD` configure incoming FTP transfers. Keep credentials on the instrument computer. The client only needs gRPC and logging settings.
 - `FORMAT_FILE` resolves relative to the YAML file. Output columns remain in `local/format.json`.
 
+## DeviceProxy Factory code completion
+
+wi5000 v0.2.3 includes `install-pyi.py`. The `grpc` and `examples` extras
+each install `device-proxy-factory>=0.0.2`. pip does not update completion
+automatically. After installation, run this with the Python used by your IDE.
+
+```bash
+python -m wi5000.install-pyi
+```
+
+This updates the return types for `WI5000Ctrl` and its alias `wi5000`,
+preserving other devices. Run it again when switching Python environments
+or when registered names or client types change. Skip it on normal startup.
+
+In the example below, check that your IDE infers `WI5000GrpcClient` for
+`wi` and `bool` for `wi.is_busy()`. Passing `async_mode=False` keeps the same type.
+Passing `async_mode=True` selects `AsyncWI5000GrpcClient`.
+If `install-pyi` or `update_device_stub` is missing, run
+`python -m pip show wi5000 device-proxy-factory grpc-frame` with your IDE's
+Python. Check the locations, required versions above and gRPC dependencies.
+See the [API reference](api.md).
+
 The following query uses a running server. It checks whether
 `meas()` on that server is waiting for a result.
 
@@ -56,12 +78,26 @@ from x_logger import XLogger
 config = Config("example/config_wi5000.yml")
 logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
 wi = DeviceProxy("WI5000Ctrl", config=config, logger=logger)
-try:
-    busy = wi.is_busy()
-    logger.info(f"Busy = {busy}")
-finally:
-    wi.close_channel()
+busy = wi.is_busy()
+logger.info(f"Busy = {busy}")
 ```
+
+To query the same status asynchronously, keep the imports, `config` and
+`logger` above and replace the client creation and query with this code.
+
+```python
+import asyncio
+
+wi = DeviceProxy("WI5000Ctrl", config=config, logger=logger, async_mode=True)
+busy = asyncio.run(wi.is_busy())
+logger.info(f"Busy = {busy}")
+```
+
+Client creation is synchronous. Await device operations.
+`await wi.meas(save_dir)` triggers once and returns after saving the images
+and record on the client. `await wi.get_last_measurement()` retrieves image
+arrays without triggering. Cancelling the wait does not stop the instrument.
+Do not repeat a measurement if trigger acceptance is uncertain.
 
 ## Connection direction
 
@@ -139,7 +175,7 @@ Set `SERVER_LOG_DIR` to an existing directory. Relative paths resolve from the Y
 
 The server reads `example/local/format.json` and keeps originals in `example/server_results/`. Under `example/results/` the client saves the matching timestamped directory with the measurement record, all configured BMPs, log and optional FTP result file. To redisplay the last measurement, run `python3 example/plot_measurement.py` while the server is running. Any connected client can retrieve the last images from server memory without triggering, transferring files or writing a preview.
 
-The synchronous `DeviceProxy` exposes every public `WI5000Ctrl` method. `wi.close()` closes the shared device connection on the server. Use `wi.close_channel()` to disconnect only the client.
+Both synchronous and asynchronous clients expose every public `WI5000Ctrl` method. `wi.close()` closes the shared device connection on the server.
 
 For a direct address, use `wi = DeviceProxy("WI5000Ctrl", server_ip="127.0.0.1", server_port=50051, logger=logger)`. When you supply `cip`, the server reads EtherNet/IP status locally. The connection object stays on the client.
 

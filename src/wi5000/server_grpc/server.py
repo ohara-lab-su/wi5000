@@ -25,7 +25,6 @@ class WI5000GrpcServer(WI5000Ctrl):
         self._root = Path(save_dir).resolve()
         # 同じ機器接続を使い、RPC 用の meas() に再入せず同期版を実行する。
         self._worker = WI5000ThreadCtrl(super(), logger=self._logger)
-        self._last_signals = None
 
     def meas(
         self,
@@ -83,18 +82,6 @@ class WI5000GrpcServer(WI5000Ctrl):
             f"measurement={result['measurement_number']}, passed={result['result']}",
         )
         return run
-
-    def get_measurement_status(self, cip=None):
-        """接続オブジェクトを転送せず、装置 PC で状態を読む。"""
-        status = super().get_measurement_status()
-        signals = (status["run"], status["exposure_busy"], status["busy"])
-        if signals != self._last_signals:
-            self._last_signals = signals
-            self._logger.info(
-                f"WI5000GrpcServer.get_measurement_status run={signals[0]}, "
-                f"exposure_busy={signals[1]}, busy={signals[2]}",
-            )
-        return status
 
     def _ftp_folder(self):
         if (self._root / "ftp").is_symlink():

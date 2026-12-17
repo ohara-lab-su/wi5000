@@ -58,7 +58,7 @@ The head reference distance is 18 mm. The Z range is ±0.7 mm in standard mode a
 |---|---|
 | Did the part pass? | `result["result"]` maps OK in the image names to True and NG to False. Conflicting decisions raise an exception |
 | Is a result pending? | Use `wi.is_busy()`. Read hardware signals with `wi.get_measurement_status()` |
-| What confirmed completion? | `result["completion"]` is `image_pair` for the default selection and `images` otherwise. With a connected `cip`, the controller must also be running with both busy signals off, adding the suffix `_and_idle` |
+| What confirmed completion? | `result["completion"]` is `image_pair` for the default selection and `images` otherwise. With `cip=True` or a locally supplied CIPDriver, the controller must also be running with both busy signals off, adding the suffix `_and_idle` |
 | Where are the values? | `measurements` holds measurements, `judgments` numeric decisions, `hardware` counters and `metadata` timestamps and similar information |
 
 ## Read values by column name
@@ -105,18 +105,16 @@ from time import sleep
 from wi5000 import WI5000ThreadCtrl
 
 worker = WI5000ThreadCtrl(wi, logger=logger)
-try:
-    future = worker.meas(save_dir)
-    while not future.done():
-        logger.debug(f"Busy = {worker.is_busy()}")
-        sleep(0.01)
-    result = future.result()
-finally:
-    worker.shutdown()
+future = worker.meas(save_dir)
+while not future.done():
+    logger.debug(f"Busy = {worker.is_busy()}")
+    sleep(0.01)
+worker.shutdown()
+result = future.result()
 ```
 
 After `shutdown()`, the controller still holds the result. For direct access,
-call `wi.close()` when finished. With gRPC, use `wi.close_channel()`.
+call `wi.close()` when finished. The gRPC transport manages its own channel.
 
 ## Retrieve results from the same inspection
 

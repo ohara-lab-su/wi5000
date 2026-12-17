@@ -16,14 +16,14 @@ if __name__ == "__main__" and __spec__ is None:
 from wi5000.wi5000_ctrl import WI5000Ctrl
 
 if TYPE_CHECKING:
-    from .server_grpc.client import WI5000GrpcClient
+    from .server_grpc.sync_client import WI5000GrpcClient
 
 
 class WI5000ThreadCtrl:
     """直結の WI5000Ctrl または同期 DeviceProxy を1台分の測定ワーカーに渡す。
 
     制御インスタンスと接続の所有者は呼び出し側。測定中は同じ機器への
-    操作を重ねず、shutdown() 後に直結は close()、遠隔は close_channel() を呼ぶ。
+    操作を重ねない。shutdown() はワーカーだけを終了し、装置 PC の接続を維持する。
     """
 
     def __init__(

@@ -56,7 +56,7 @@
 | `meas(save_dir, …)` | 受信準備、TG 1回、画像照合、保存。オプションは下記参照 |
 | `start_measurement(cip=None)` | 必要時に運転へ移行し TG の受付まで待つ。画像の受信準備は呼出側で行う |
 | `trigger()` | TG を直接送信。meas と重ねると追加の撮像になる |
-| `is_busy(cip=None)` / `get_measurement_status(cip=None)` | 結果待ちの真偽値（直結で cip 指定時は本体の撮像中・処理中）／本体信号の辞書（state、run、ready、busy、exposure_busy） |
+| `is_busy(cip=None)` / `get_measurement_status(cip=None)` | 結果待ちの真偽値（`cip=True` では本体の撮像中・処理中）／本体信号の辞書（state、run、ready、busy、exposure_busy） |
 | `set_trigger_enabled(enabled)` | 全トリガー入力を許可／禁止。受付済みの測定は継続 |
 | `set_all_measurement_outputs_enabled(enabled)` | 画像・結果・端子出力を一括制御。禁止すると出力バッファーも消去 |
 
@@ -89,7 +89,8 @@ result = wi.meas(
 )
 ```
 
-`program`、`condition`、`delay_ms`、`limits` は [測定条件](measurement.md) を参照してください。`timeout=60.0` は TG 受付後の秒数です。`cip` に接続済みの CIPDriver を渡すと前後の信号を確認します。`remote_dir` は本体の画像フォルダーから新しい画像を取得する場合に使い、FTP 結果ファイル受信とは併用できません。
+`program`、`condition`、`delay_ms`、`limits` は [測定条件](measurement.md) を参照してください。`timeout=60.0` は TG 受付後の秒数です。`cip=True` で、直結・遠隔とも装置を制御する側が測定前後の信号を確認します。
+直結では接続済みの CIPDriver も指定できます。`remote_dir` は本体の画像フォルダーから新しい画像を取得する場合に使い、FTP 結果ファイル受信とは併用できません。
 
 本体の ER 応答では `WI5000Error.command` と `code` を確認します。受信期限切れは `TimeoutError`、解析済みの総合判定と画像の矛盾は `ValueError` になります。
 測定行の書式が合わない場合は `result_lines` と `parse_error` に原文と理由を残します。
@@ -111,16 +112,18 @@ result = wi.meas(
 
 ## gRPC のコード補完
 
-同期 `DeviceProxy` で `WI5000Ctrl` の全公開メソッドを使えます。`wi.close()` は装置 PC の共有機器接続を閉じます。利用 PC だけを終了するときは `wi.close_channel()` を使います。
+同期・非同期の `DeviceProxy` で `WI5000Ctrl` の全公開メソッドを使えます。`wi.close()` は装置 PC の共有機器接続を閉じます。
 
 [接続例](setup.md)のように `wi5000.server_grpc` を読み込んでから、
 `from device_proxy_factory import DeviceProxy` で共通 Factory を使います。
 `DeviceProxy("WI5000Ctrl", ...)` と別名 `"wi5000"` は、どちらも既定で
 同期の `WI5000GrpcClient` を返します。
 
-`py.typed` は型情報を含むパッケージの目印です。共通 Factory の戻り型は
-`device_proxy_factory` の `core.pyi`、同期クライアントの操作は
-`wi5000.server_grpc` の `client.pyi` に定義されています。
+[セットアップ](setup.md) の `python -m wi5000.install-pyi` で共通 Factory の
+戻り型を `device_proxy_factory-stubs/core.pyi` に生成します。
+`async_mode=True` の戻り型は`AsyncWI5000GrpcClient` です。
+`wi5000.server_grpc` の `sync_client.pyi` に同期版、`async_client.pyi` に非同期版の
+操作を定義しています。
 従来の機器別 `DeviceProxy` の戻り型は同じディレクトリの `__init__.pyi` にあります。
 
 公開メソッドや登録名を変更した場合は、grpc-frame を導入した環境で

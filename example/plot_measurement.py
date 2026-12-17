@@ -46,8 +46,5 @@ if __name__ == "__main__":
         logger_name=config.CLIENT_LOGGER_NAME,
     )
     wi = DeviceProxy("WI5000Ctrl", config=config, logger=logger)
-    try:
-        last = wi.get_last_measurement()
-    finally:
-        wi.close_channel()
+    last = wi.get_last_measurement()
     plot_measurement(last)
