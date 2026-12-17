@@ -39,6 +39,27 @@ pip install wi5000
 - `RECEIVER_IP` は装置 PC の送信元・受信 IP です。`RECEIVER_PORT`、`RECEIVER_USER`、`RECEIVER_PASSWORD` は WI からの FTP 受信用です。利用 PC には認証情報を配布せず、gRPC とログの項目だけを置けます。
 - `FORMAT_FILE` は YAML からの相対パスです。出力列は引き続き `local/format.json` に定義します。
 
+## DeviceProxy Factory の型補完
+
+wi5000 v0.2.3 から `install-pyi.py` を同梱しています。
+`grpc` または `examples` の追加依存で `device-proxy-factory>=0.0.2` が入ります。
+pip は型補完を自動更新しません。導入後、IDE と同じ Python で実行してください。
+
+```bash
+python -m wi5000.install-pyi
+```
+
+`WI5000Ctrl` と別名 `wi5000` の戻り型を更新し、他機器の型は保持します。
+Python 環境を替えたときや登録名・クライアント型が変わったときに再実行します。
+起動ごとの実行は不要です。
+
+次の例で IDE が `wi` を `WI5000GrpcClient`、`wi.is_busy()` を `bool` と
+推論することを確認できます。`async_mode=False` でも同期型、
+`async_mode=True` では `AsyncWI5000GrpcClient` が表示されます。
+`install-pyi` や `update_device_stub` が見つからない場合は、IDE と同じ Python で
+`python -m pip show wi5000 device-proxy-factory grpc-frame` を実行し、導入先と
+上記の必要版、gRPC 依存の有無を確認してください。[API 一覧](api.md)
+
 以下は起動済みのサーバーに対する状態照会です。同じサーバーの `meas()` が結果待ちかどうかを取得します。
 
 `wi5000.server_grpc` を読み込むと、WI-5000 が gRPC に登録されます。
@@ -55,12 +76,25 @@ from x_logger import XLogger
 config = Config("example/config_wi5000.yml")
 logger = XLogger(log_level=config.LOGGER_LEVEL, logger_name=config.CLIENT_LOGGER_NAME)
 wi = DeviceProxy("WI5000Ctrl", config=config, logger=logger)
-try:
-    busy = wi.is_busy()
-    logger.info(f"Busy = {busy}")
-finally:
-    wi.close_channel()
+busy = wi.is_busy()
+logger.info(f"Busy = {busy}")
 ```
+
+非同期で同じ状態を照会するには、上の例の import と `config`、`logger` を使い、
+クライアント生成以降を次のコードに置き換えます。
+
+```python
+import asyncio
+
+wi = DeviceProxy("WI5000Ctrl", config=config, logger=logger, async_mode=True)
+busy = asyncio.run(wi.is_busy())
+logger.info(f"Busy = {busy}")
+```
+
+クライアント生成は同期で、機器操作に `await` を付けます。
+`await wi.meas(save_dir)` は1回測定し、利用 PC に画像と記録を保存してから返ります。
+`await wi.get_last_measurement()` は再撮像せずに画像行列を取得します。
+待機のキャンセルで装置の測定は停止しません。受付不明時に測定を再送しないでください。
 
 ## 通信の向き
 
@@ -137,7 +171,7 @@ finally:
 
 サーバーは `example/local/format.json` を読み、`example/server_results/` に原本を保存します。利用 PC の `example/results/` に同じ日時のフォルダーを作り、測定辞書・設定した全 BMP・ログ・設定時の FTP 結果ファイルを保存します。再表示するにはサーバー起動中に `python3 example/plot_measurement.py` を実行します。別のクライアントからも直前の画像行列を取得できます。再測定やファイル転送・保存は行いません。
 
-同期 `DeviceProxy` で `WI5000Ctrl` の全公開メソッドを使えます。`wi.close()` は装置 PC の共有機器接続を閉じます。利用 PC だけを終了するときは `wi.close_channel()` を使います。
+同期・非同期の `DeviceProxy` で `WI5000Ctrl` の全公開メソッドを使えます。`wi.close()` は装置 PC の共有機器接続を閉じます。
 
 直接接続先を指定するときは `wi = DeviceProxy("WI5000Ctrl", server_ip="127.0.0.1", server_port=50051, logger=logger)` とします。`cip` 指定時も接続オブジェクトは転送せず、装置 PC で EtherNet/IP の状態を読みます。
 

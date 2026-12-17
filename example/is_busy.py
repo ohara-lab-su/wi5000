@@ -18,11 +18,8 @@ if __name__ == "__main__":
         log_name=Path(__file__).with_suffix(".log"),
     )
     wi = DeviceProxy("WI5000Ctrl", config=config, logger=logger)
-    try:
-        # 本体信号を読む場合のみ EtherNet/IP が必要。
-        # status = wi.get_measurement_status()
-        # logger.info(f"Status = {status}")
-        busy = wi.is_busy()
-        logger.info(f"Busy = {busy}")
-    finally:
-        wi.close_channel()
+    # 本体信号を読む場合のみ EtherNet/IP が必要。
+    # status = wi.get_measurement_status()
+    # logger.info(f"Status = {status}")
+    busy = wi.is_busy()
+    logger.info(f"Busy = {busy}")

@@ -18,11 +18,8 @@ if __name__ == "__main__":
         log_name=Path(__file__).with_suffix(".log"),
     )
     wi = DeviceProxy("WI5000Ctrl", config=config, logger=logger)
-    try:
-        result = wi.get_measurement_results(Path(__file__).parent / "results")
-        images = wi.get_images(result=result)
-    finally:
-        wi.close_channel()
+    result = wi.get_measurement_results(Path(__file__).parent / "results")
+    images = wi.get_images(result=result)
 
     logger.info(f"Inspection passed = {result['result']}")
     logger.info(f"Measurement number = {result['measurement_number']}")

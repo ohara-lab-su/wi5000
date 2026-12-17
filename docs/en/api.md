@@ -57,7 +57,7 @@ Remote exception types can differ from local ones. Check the server's `server.lo
 | `meas(save_dir, …)` | Prepare receivers, send TG once, match images and save. See options below |
 | `start_measurement(cip=None)` | Enter run mode if necessary and wait for TG acceptance. Prepare receivers separately |
 | `trigger()` | Send TG directly. Calling this alongside meas requests an additional capture |
-| `is_busy(cip=None)` / `get_measurement_status(cip=None)` | Check for a pending result (hardware activity with explicit cip on direct connections) or read the hardware signals state, run, ready, busy and exposure_busy |
+| `is_busy(cip=None)` / `get_measurement_status(cip=None)` | Check for a pending result (with `cip=True`, read hardware activity on the host controlling the instrument) or read the hardware signals state, run, ready, busy and exposure_busy |
 | `set_trigger_enabled(enabled)` | Enable or inhibit all trigger inputs. Accepted inspections continue |
 | `set_all_measurement_outputs_enabled(enabled)` | Control images, results and terminal outputs together. Disabling clears output buffers |
 
@@ -90,7 +90,8 @@ result = wi.meas(
 )
 ```
 
-See [Measurement settings](measurement.md) for `program`, `condition`, `delay_ms` and `limits`. The `timeout=60.0` argument specifies seconds after TG acceptance. Pass a connected CIPDriver as `cip` to check signals before and after capture. Set `remote_dir` to pull new images from a controller directory. This option cannot be combined with FTP result file reception.
+See [Measurement settings](measurement.md) for `program`, `condition`, `delay_ms` and `limits`. The `timeout=60.0` argument specifies seconds after TG acceptance. Use `cip=True` to check signals before and after capture on the host that
+controls the instrument. Direct callers can also pass a connected CIPDriver. Set `remote_dir` to pull new images from a controller directory. This option cannot be combined with FTP result file reception.
 
 For a controller ER reply, inspect `WI5000Error.command` and `code`. Reception deadlines raise `TimeoutError`. A conflict between the parsed judgment and the images raises `ValueError`.
 If parsing fails, `result_lines` and `parse_error` retain the text and reason.
@@ -115,7 +116,7 @@ Do not resend TG when acceptance is uncertain. The local and gRPC measurement, s
 
 ## gRPC code completion
 
-The synchronous `DeviceProxy` exposes every public `WI5000Ctrl` method. `wi.close()` closes the shared device connection on the server. Use `wi.close_channel()` to disconnect only the client.
+Both synchronous and asynchronous clients expose every public `WI5000Ctrl` method. `wi.close()` closes the shared device connection on the server.
 
 As in the [connection example](setup.md), import `wi5000.server_grpc` and
 then use `from device_proxy_factory import DeviceProxy`. Both
@@ -123,9 +124,12 @@ then use `from device_proxy_factory import DeviceProxy`. Both
 `WI5000GrpcClient` by default.
 
 The `py.typed` marker identifies packages that provide type information.
-The shared factory's return types are in `device_proxy_factory/core.pyi`.
-In `wi5000.server_grpc`, `client.pyi` describes synchronous client methods
-and `__init__.pyi` describes the original device-specific factory's return types.
+Follow [setup](setup.md) and run `python -m wi5000.install-pyi` to generate
+shared factory return types in `device_proxy_factory-stubs/core.pyi`.
+With `async_mode=True` the return type is `AsyncWI5000GrpcClient`.
+In `wi5000.server_grpc`, `sync_client.pyi` and `async_client.pyi` describe the
+synchronous and asynchronous methods respectively. `__init__.pyi` describes
+the original device-specific factory's return types.
 
 After changing public methods or registered names, run the following command
 from the repository root with grpc-frame installed to regenerate the WI-5000 stubs.

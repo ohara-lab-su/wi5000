@@ -4,6 +4,27 @@
 
 [![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
 
+## v0.2.3
+
+- 同期クライアントを `client.py` から `sync_client.py` に移しました。
+  旧モジュールを直接参照していた場合は、従来からの公開入口
+  `from wi5000.server_grpc import WI5000GrpcClient` を使ってください。
+- `is_busy(cip=True)` は直結・遠隔とも、装置を制御する側で本体信号を読みます。
+  引数の省略時は従来どおり測定結果の待機状態を返します。
+  遠隔で本体信号を使う場合は `cip=True` を指定してください。
+  接続済みの CIPDriver を渡す使い方は直結時に利用できます。
+- 状態照会と測定開始は `WI5000Ctrl` の公開操作を動的に結合します。
+  測定の排他、通常の測定結果、ファイルの保存先と転送は従来の契約を維持します。
+- gRPC の利用例では通信チャネルの終了を通信層に任せます。
+- 非同期専用の `AsyncWI5000GrpcClient` を追加しました。`async_mode=True` でも
+  同期版と同じ `config=`、画像の復元、利用 PC への保存、保存回を指定した再取得が使えます。
+  非同期の機器操作は `await` で結果を受け取ります。
+- [DeviceProxy Factory の型補完](docs/ja/setup.md)を更新する
+  `python -m wi5000.install-pyi` を追加しました。導入後に IDE と同じ Python で
+  実行すると、`WI5000Ctrl` と `wi5000` の同期・非同期の戻り型が補完されます。
+- `grpc` と `examples` は `device-proxy-factory>=0.0.2` を必要とします。
+  基本依存、既定の同期クライアント、測定・転送方法は変わりません。
+
 ## v0.2.2
 
 ### 変更

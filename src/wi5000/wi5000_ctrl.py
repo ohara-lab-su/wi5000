@@ -118,6 +118,7 @@ class WI5000Ctrl:
         # 複合操作の途中に別の要求が割り込んで応答や測定行を消費しないようにする。
         self._control_lock = RLock()
         self._waiting_for_result = False
+        self._last_status_signals = None
         self._driver = WI5000Driver(
             wi_ip,
             port,
@@ -330,7 +331,7 @@ class WI5000Ctrl:
         Ethernet 出力時は最初の完全な測定行の受信まで、FTP のみなら結果の
         取得までを示す。失敗時も待機を解除する。画像保存の完了や合否は
         meas() の戻り値で確認する。単独の trigger() は追跡しない。
-        cip を明示した場合のみ、本体の撮像中・処理中信号を照会する。
+        cip=True または接続済み CIPDriver を指定すると、本体の信号を照会する。
         """
         if cip is None:
             # 測定中も別スレッドから照会できるよう、制御用ロックを取らずに読む。
@@ -344,10 +345,12 @@ class WI5000Ctrl:
     def get_measurement_status(self, cip: Optional[Any] = None) -> Dict[str, Any]:
         """本体の瞬時状態と信号を返す。測定完了や画像到着は判定しない。
 
-        cip を省略すると、この照会のために EtherNet/IP 接続を開閉する。
+        cip を省略するか True を指定すると、この照会のために接続を開閉する。
         接続済みの CIPDriver を指定した場合は呼び出し側で閉じる。
         """
         self._logger.debug("== WI5000Ctrl.get_measurement_status()")
+        if cip is True:
+            cip = None
         try:
             status = self._driver.get_measurement_status(cip)
         except Exception as exc:
@@ -361,6 +364,13 @@ class WI5000Ctrl:
             state = "撮像・処理ともに非稼働"
         else:
             state = "運転モード外"
+        signals = (status["run"], status["exposure_busy"], status["busy"])
+        if signals != self._last_status_signals:
+            self._last_status_signals = signals
+            self._logger.info(
+                f"WI5000Ctrl.get_measurement_status run={signals[0]}, "
+                f"exposure_busy={signals[1]}, busy={signals[2]}",
+            )
         return {"state": state, **status}
 
     def trigger(self) -> None:
@@ -541,7 +551,7 @@ class WI5000Ctrl:
         """通常撮像・外部 Ethernet トリガーで TG を1回送り、受付応答まで待つ。
 
         設定モードなら運転に移行する。内部トリガーでは使用しない。
-        接続済み CIPDriver があれば測定直前の READY と BUSY も確認する。
+        cip=True または接続済み CIPDriver を指定すると、測定直前の信号も確認する。
         入力禁止は自動解除しない。
         """
         self._logger.info("== WI5000Ctrl.start_measurement()")
@@ -596,7 +606,7 @@ class WI5000Ctrl:
             program: (SD番号, 検査設定番号)。切替時は未保存の変更が失われる。
             limits: (ツール番号, 項目ID, 下限, 上限) のリスト。空リストなら変更しない。
             timeout: TG 受付後の測定テキスト、画像、状態に共通の待ち時間（秒）。
-            cip: 指定時は画像取得後の運転・非処理状態も確認する。
+            cip: True または接続済み CIPDriver。指定時は測定前後の状態を確認する。
             remote_dir: SD2 から取得する場合の本体側の画像フォルダー。
 
         Returns:
@@ -1216,18 +1226,7 @@ class WI5000Ctrl:
         """
         self._logger.info(f"== WI5000Ctrl.get_images(saved={result is not None})")
         if result is not None:
-            if (
-                measurement_number is not None
-                and measurement_number != result["measurement_number"]
-            ):
-                raise ValueError("測定番号が一致しません。")
-            if "image_paths" in result:
-                paths = tuple(Path(p) for p in result["image_paths"].values())
-            else:
-                paths = (Path(result["height_path"]), Path(result["contrast_path"]))
-            for path in paths:
-                if not path.is_file():
-                    raise FileNotFoundError(path)
+            paths = self._get_images_saved(result, measurement_number)
             self._logger.info(f"WI5000Ctrl.get_images loaded {len(paths)} images")
             return paths
         if self._ftp_server is None:
@@ -1237,6 +1236,26 @@ class WI5000Ctrl:
             timeout,
             image_names=image_names,
         )
+
+    @staticmethod
+    def _get_images_saved(
+        result: Dict[str, Any],
+        measurement_number: Optional[int] = None,
+    ) -> Tuple[Path, ...]:
+        """保存済みの画像を測定番号と照合し、記録順にファイルの存在を確認する。"""
+        if (
+            measurement_number is not None
+            and measurement_number != result["measurement_number"]
+        ):
+            raise ValueError("測定番号が一致しません。")
+        if "image_paths" in result:
+            paths = tuple(Path(p) for p in result["image_paths"].values())
+        else:
+            paths = (Path(result["height_path"]), Path(result["contrast_path"]))
+        for path in paths:
+            if not path.is_file():
+                raise FileNotFoundError(path)
+        return paths
 
     def stop_ftp_server(self) -> None:
         """PC 側の FTP 受信を終了する。保存済みファイルは残す。"""

@@ -1,4 +1,4 @@
-# wi5000 v0.2.2
+# wi5000 v0.2.3
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](README.md) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](README.ja.md)
 
@@ -88,6 +88,25 @@ gRPC の既定値は同一 PC 用の `127.0.0.1:50051` です。別 PC では `S
 gRPC サーバーは起動時に WI へ接続し、終了まで接続を保持します。
 サーバーは画面と `server.log` に記録し、日別に30世代を保持します。`SERVER_LOG_DIR` は YAML 基準です。未指定、null、ディレクトリがない場合は起動時のカレントに保存します。
 
+## DeviceProxy Factory の型補完
+
+wi5000 v0.2.3 から `install-pyi.py` を同梱しています。
+`grpc` または `examples` の追加依存で `device-proxy-factory>=0.0.2` が入ります。
+pip は型補完を自動更新しません。導入後、IDE と同じ Python で実行してください。
+
+```bash
+python -m wi5000.install-pyi
+```
+
+`WI5000Ctrl` と別名 `wi5000` の戻り型を更新し、他機器の型は保持します。
+Python 環境を替えたときや登録名・クライアント型が変わったときに再実行します。
+起動ごとの実行は不要です。
+
+どちらの登録名でも、`async_mode` を省略するか `False` を指定すると
+`WI5000GrpcClient`、`True` を指定すると`AsyncWI5000GrpcClient` になります。
+非同期版でも同じ画像と測定記録を取得できます。[接続例](docs/ja/setup.md)のように
+`async_mode=True` で生成し、`await wi.get_last_measurement()` で取得します。
+
 ## Python から直前の検査を確認する
 
 同じ PC で起動中のサーバーで測定が完了していれば、次の例で合否と画像サイズを取得できます。新しいトリガーは送りません。直接接続での測定は [測定例](docs/ja/measurement.md) を参照してください。
@@ -104,10 +123,7 @@ from device_proxy_factory import DeviceProxy
 
 logger = XLogger(log_level="info", logger_name="wi5000_client")
 wi = DeviceProxy("WI5000Ctrl", server_ip="127.0.0.1", server_port=50051, logger=logger)
-try:
-    last = wi.get_last_measurement()
-finally:
-    wi.close_channel()
+last = wi.get_last_measurement()
 
 logger.info(f"Measurement {last['measurement_number']}, passed={last['result']}")
 for name, image in last["images"].items():
@@ -121,7 +137,7 @@ for name, image in last["images"].items():
 - `get_measurement_results(save_dir)` は最新の保存記録を取得します。`get_images(result=result)` は保存先のパスを返します。転送失敗時は [保存回を指定して再取得](docs/ja/setup.md) できます。応答不明時に `meas()` を再実行すると追加撮像になる可能性があります。
 - 直結と gRPC の `meas.py` は `WI5000ThreadCtrl` で測定し、結果待ちを並行して確認します。
   [スレッド版の使用例](docs/ja/measurement.md#測定中の状態照会)を参照してください。
-- `is_busy()` は同じ制御インスタンスの `meas()` の結果待ちを示します。直結の `is_busy.py` は別インスタンスで起動するので単独では `False` です。`False` だけでは合否も測定完了も判定できません。同期プロキシの `close()` は共有機器接続を閉じます。利用 PC だけを切断する場合は `close_channel()` を使います。
+- `is_busy()` は同じ制御インスタンスの `meas()` の結果待ちを示します。直結の `is_busy.py` は別インスタンスで起動するので単独では `False` です。`False` だけでは合否も測定完了も判定できません。同期プロキシの `close()` は共有機器接続を閉じます。
 
 ## 利用ガイド
 

@@ -1,12 +1,45 @@
 # WI-5000 開発引継書
 
-更新日 2026-12-16（JST）｜作業場所 `/Users/nakada/zaiene_dev/wi5000`
+更新日 2026-12-17（JST）｜作業場所 `/Users/nakada/zaiene_dev/wi5000`
 
 ## 現在の到達点
 
-v0.2.2 のリリース準備。比較元はローカルの v0.2.1 タグ（fe028b8）。
-タグ作成、配布物の更新、Pages の公開は未実施。以下の過去の試験記録は
-v0.2.2 の動作確認には含めない。
+v0.2.3 のリリース準備。ローカルの v0.2.2 タグと着手時の HEAD は別コミットだが、
+追跡ファイルの内容は一致。タグ作成、配布物の作成、公開は未実施。
+
+`grpc` と `examples` で device-proxy-factory 0.0.2 以上を指定。
+IDE と同じ Python で `python -m wi5000.install-pyi` を実行する。
+`wi5000.server_grpc` の登録名と別名ごとに gRPC の実登録を
+`update_device_stub` に渡す。同期の WI5000GrpcClient は SyncGrpcClient、
+非同期の AsyncWI5000GrpcClient は AsyncGrpcClient をそれぞれ直接継承する。
+両方で config の優先順を維持する。各クライアントは測定・結果転送の3操作と
+FTP 認証・保存先・画像の5操作を上書きし、残り33操作は Describe で結合する。
+非同期版は該当する結合済み操作を await し、同期ストリームの受信・検証・保存は
+asyncio.to_thread で実行する。受信処理は既存の WI5000ResultStream に置く。
+利用 PC では WI5000Ctrl を生成しない。
+
+WI5000Ctrl が CIP 信号照会の契約を持つ。cip=True は実行側で接続を開く指定で、
+接続済み CIPDriver の指定は直結用。is_busy、get_measurement_status、
+start_measurement のクライアント上書きと、get_measurement_status のサーバー
+上書きを廃止した。サーバー側の残り7操作は、装置 PC の保存先、測定の排他と
+保存回、FTP 認証、転送用識別子を扱う。機器処理には WI5000Ctrl を使う。
+起動側で生成した XLogger を各処理へ渡し、チャネル管理は通信層に任せる。
+check_api で両方の生成スタブとサーバーを WI5000Ctrl の公開 41 操作に照合した。
+
+DeviceServer が測定の受付、排他、応答時点を管理する。現在の WI5000GrpcServer は
+同期の WI5000Ctrl.meas() を機器側のワーカーに渡し、保存完了まで測定 RPC の
+応答を待つ。二重測定は WI5000ThreadCtrl で拒否する。結果待ちの is_busy() は
+同じ制御インスタンスに対する別の RPC で照会できる構成。grpc_frame の
+RPC ワーカーと AsyncGrpcClient の await は通信を扱う。測定の実行方針は
+これらの設定と独立して確認する。現行版の実機での並行照会は未確認。
+
+Python 3.12.11、grpc-frame 0.6.3、ローカルの Factory v0.0.2 のソースで確認。
+プロジェクト内に一時的に設定した PYTHONUSERBASE で2回実行し、生成した3ファイルの
+ハッシュが一致。WI5000Ctrl と wi5000 の両方で省略時・False は WI5000GrpcClient、
+True は AsyncWI5000GrpcClient。導入済みの Factory 0.0.1 に生成機能はなく、
+導入環境は変更していない。配布物、PyCharm の表示、他機器との併用、実機は未確認。
+
+### v0.2.2 までの記録
 
 `grpc` と `examples` の追加依存に `device-proxy-factory` を加えた。
 gRPC の利用例4本と日英の README・Pages は旧 import をコメントに残し、
@@ -23,7 +56,7 @@ gRPC の登録に解決され、既定は同期の `WI5000GrpcClient`。
 
 無手順操作は WI5000Ctrl が初回に自動接続し、測定後も同じ接続を再利用する。
 通信断を検出しても命令は再送せず、次の操作で再接続する。
-直結では最後に close()、遠隔ではクライアント終了時に close_channel() を使う。
+旧版では直結で close()、遠隔で close_channel() を使用していた。
 gRPC サーバーは起動時に本体に接続し、接続失敗時は起動を中止する。
 公開41操作をサーバークラスと型スタブに照合した。自動接続の実機確認は未実施。
 
@@ -33,7 +66,7 @@ gRPC サーバーは起動時に本体に接続し、接続失敗時は起動を
 WI5000Ctrl.meas() は同期実行のまま、TG 受付から最初の TCP 完全行まで結果待ちを示す。
 FTP のみの場合は結果取得後に解除する。直結と同期 DeviceProxy のスレッド実行は WI5000ThreadCtrl が担当する。
 1台につき1つのワーカーを使い、重複要求を拒否する。結果・例外は future.result() で取得する。
-shutdown() はワーカーだけを解放する。直結は wi.close()、同期プロキシは wi.close_channel() で終了。
+shutdown() はワーカーだけを解放する。旧版では直結は wi.close()、同期プロキシは wi.close_channel() で終了していた。
 装置側では WI5000GrpcServer が共有接続の同期版を WI5000ThreadCtrl に渡し、測定を委譲する。
 FTP の内部操作はワーカーで識別する。RPC では保存回の識別子を返し、Future は送信しない。
 サーバー停止時はワーカー終了後に機器接続を閉じる。
@@ -67,8 +100,8 @@ Python 3.12.11、grpc-frame 0.5.11 で公開41操作の Describe・同期プロ�
 | `get_controller_time()`、`get_buffered_measurement_lines()` | TR で時計を照会。測定テキストは受信済みの完全な行を消費し、未着なら空リストを返す | meas から受信側に照合を委譲 |
 | `get_mode()`、`set_mode(mode)` | Ctrl は SETUP_MODE（設定モード）と RUN_MODE（運転モード）を文字列で扱う。set_mode は定数と同じ綴りの文字列だけを受け付ける。Driver は RM で設定 0・運転 1 を照会、R0・S0 で切替 | 運転モードだけでは測定中か分からない |
 | `configure_measurement()` | SD 番号、検査設定番号、実行条件番号を返す。指定時だけ実行条件と撮像遅延を変更 | 撮像条件全体の読出しではない |
-| `start_measurement(cip=None)` | 必要時に運転へ移行し TG を1回送る。接続済み cip を渡す場合のみ発行前に状態確認 | 受付後の連続監視はない |
-| `is_busy()` | 同一インスタンスの meas() が結果待ちなら True | 直結で cip 明示時のみ本体の EXPOSURE_BUSY または BUSY |
+| `start_measurement(cip=None)` | 必要時に運転へ移行し TG を1回送る。cip=True または直結で接続済み CIPDriver を渡すと発行前に状態確認 | 受付後の連続監視はない |
+| `is_busy()` | 同一インスタンスの meas() が結果待ちなら True | cip 明示時のみ（遠隔は装置 PC で照会）本体の EXPOSURE_BUSY または BUSY |
 | `get_measurement_status(cip=None)` | 省略時は自動で接続・切断し、EtherNet/IP の入力 Assembly 100、属性 3 を1回読む | 実機の設定と割付は未確認 |
 | `get_measurement_record()` | Ethernet 無手順の「10桁の測定番号,測定値,…」を1行受信し、番号と全文を返す | 本体状態を監視しない。 |
 | `get_measurement_results(save_dir)` | 最新の日時フォルダーから測定結果を読む | 未保存なら以前の回を返さず FileNotFoundError |
@@ -108,17 +141,20 @@ Python 3.12.11 でConfig と直接値の競合、直接指定のみ、不正値�
 
 [run_server.py](example/run_server.py) が WI に接続する Mac の起動例。利用 PC は [meas.py](example/meas.py)、[is_busy.py](example/is_busy.py)、[get_measurement_results.py](example/get_measurement_results.py) から同期 DeviceProxy("WI5000Ctrl", ...) を使う。[起動・接続手順](README.ja.md) を参照。既定の 127.0.0.1:50051 は同一 PC 用。WI の受信設定は example/local/format.json を共用する。
 
-src/wi5000/server_grpc/ に登録、サーバー、分割転送、同期クライアントを分離した。装置側は example/server_results、利用側は example/results の下に同じ日時名で保存する。転送のみの再試行には get_measurement_results(save_dir, run=日時名) を使う。通信断で TG の成否が不明なら再発行しない。
+src/wi5000/server_grpc/ に登録、サーバー、分割転送、同期・非同期クライアントを分離した。装置側は example/server_results、利用側は example/results の下に同じ日時名で保存する。転送のみの再試行には get_measurement_results(save_dir, run=日時名) を使う。通信断で TG の成否が不明なら再発行しない。
 
 WI5000GrpcServer は WI5000Ctrl を継承する。起動関数の ctrl= に初期化済みインスタンスを渡す場合は同じ save_dir の WI5000GrpcServer を指定する。同期 DeviceProxy の close は共有機器接続を閉じ、close_channel は利用 PC のチャネルだけを閉じる。単独 FTP の装置側保存先は server_results/ftp/ 以下。登録アカウントは両 PC の設定を揃える（[設定](docs/ja/setup.md)）。
 
 旧版は Python 3.12.11 と grpc-frame 0.5.11、手元の 0.5.21 でループバック試験。公開40操作の Describe・同期クライアント・スタブとの照合、模擬測定、状態確認、画像2枚と記録の取得・再取得、単独 FTP 操作の模擬転送、機器切断と再接続、チャネル終了を確認。別 PC 間、実機、GUI は未検証。
 
-公開 API または Factory 登録を変更したら、ルートで `PYTHONPATH=src python3 -m wi5000.server_grpc.make_pyi` を実行する。grpc_frame の generate_client_pyi と make_pyi_device_proxy で client.pyi と __init__.pyi を生成する。0.5.11 と 0.5.21 の生成物の一致、実装との引数名の一致、py.typed とスタブの配布対象を確認した。IDE 上の表示は未検証。
+公開 API または登録の変更時は、ルートで `PYTHONPATH=src python -m wi5000.server_grpc.make_pyi`
+を実行する。各クライアントのソースと WI5000Ctrl から sync_client.pyi、async_client.pyi を、
+登録名と別名から __init__.pyi を生成する。導入環境の共通 Factory の型更新は別途
+`python -m wi5000.install-pyi` で行う。
 
 ローカルと gRPC の meas.py は worker.meas(save_dir) を1回だけ呼び、メイン側で
 worker.is_busy() を照会する。future.result() で結果取得後に get_last_measurement() を描画する。
-gRPC は描画前に close_channel() でチャネルを解放する。[再表示](example/plot_measurement.py) は起動済みサーバーの直前の結果だけを取得する。両側の is_busy.py と get_measurement_results.py はそれぞれ同じ操作とログ項目を使う。Python 3.12.11 のモックで両側の3例と gRPC 再表示の呼び出し順、ログ内容、描画への行列の受け渡しを確認。実機と GUI は未確認。
+gRPC の利用例は通信チャネルを明示的に閉じない。[再表示](example/plot_measurement.py) は起動済みサーバーの直前の結果だけを取得する。両側の is_busy.py と get_measurement_results.py はそれぞれ同じ操作とログ項目を使う。Python 3.12.11 のモックで両側の3例と gRPC 再表示の呼び出し順、ログ内容、描画への行列の受け渡しを確認。実機と GUI は未確認。
 
 ## ローカルサンプルの入口
 
@@ -184,9 +220,9 @@ Ethernet 有効で保存まで完了した。12 月 16 日の受信順変更後�
 
 ## 日英ドキュメント
 
-[README 日本語](README.ja.md)・[英語](README.md)、[変更履歴 日本語](CHANGELOG.ja.md)・[英語](CHANGELOG.md) を用意。対象版は v0.2.2。配布設定はルートの pyproject.toml（wi5000 0.2.2、Python 3.9 以上）。
+[README 日本語](README.ja.md)・[英語](README.md)、[変更履歴 日本語](CHANGELOG.ja.md)・[英語](CHANGELOG.md) を用意。対象版は v0.2.3。配布設定はルートの pyproject.toml（wi5000 0.2.3、Python 3.9 以上）。
 config と status は既存の指定との互換性のために残す。images は NumPy・Pillow、
-grpc はさらに grpc-frame と device-proxy-factory、examples はさらに Matplotlib を導入する。
+grpc はさらに grpc-frame と device-proxy-factory 0.0.2 以上、examples はさらに Matplotlib を導入する。
 [日本語ガイド](docs/ja/index.md) と [英語ガイド](docs/en/index.md) には接続、測定条件と合否、受信書式、WI5000Ctrl の公開操作41件を収録した。
 
 el-dev01.local の Python 3.12.11、Sphinx 9.1.0、MyST-Parser 5.0.0、sphinx-rtd-theme 3.1.0 でリポジトリ直下から `bash docs/build.sh` を実行する。出力は `docs/_build/html/`。ルートは英語、en と ja を個別生成する。v0.2.0 の確認では一時出力先で3ビルドとも警告なし。

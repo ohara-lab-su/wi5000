@@ -1,4 +1,4 @@
-# wi5000 v0.2.2
+# wi5000 v0.2.3
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](README.md) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](README.ja.md)
 
@@ -90,6 +90,25 @@ The default gRPC address is `127.0.0.1:50051` for one computer. On separate comp
 The gRPC server connects to the WI at startup and keeps the connection open
 until shutdown. The server logs to the console and `server.log`, rotating daily with 30 backups. Relative `SERVER_LOG_DIR` paths resolve from the YAML file. An omitted, null or missing directory selects the working directory at startup.
 
+## DeviceProxy Factory code completion
+
+wi5000 v0.2.3 includes `install-pyi.py`. The `grpc` and `examples` extras
+each install `device-proxy-factory>=0.0.2`. pip does not update completion
+automatically. After installation, run this with the Python used by your IDE.
+
+```bash
+python -m wi5000.install-pyi
+```
+
+This updates the return types for `WI5000Ctrl` and its alias `wi5000`,
+preserving other devices. Run it again when switching Python environments
+or when registered names or client types change. Skip it on normal startup.
+
+For either name, omitting `async_mode` or passing `False` selects
+`WI5000GrpcClient`. Passing `True` selects `AsyncWI5000GrpcClient`.
+Both clients support image and record transfer. See [setup](docs/en/setup.md)
+for asynchronous use with `async_mode=True` and `await wi.get_last_measurement()`.
+
 ## Inspect the last run from Python
 
 After an inspection completes on a server running on this computer, retrieve the decision and image dimensions without triggering again. See the [local measurement example](docs/en/measurement.md) for direct control.
@@ -106,10 +125,7 @@ from device_proxy_factory import DeviceProxy
 
 logger = XLogger(log_level="info", logger_name="wi5000_client")
 wi = DeviceProxy("WI5000Ctrl", server_ip="127.0.0.1", server_port=50051, logger=logger)
-try:
-    last = wi.get_last_measurement()
-finally:
-    wi.close_channel()
+last = wi.get_last_measurement()
 
 logger.info(f"Measurement {last['measurement_number']}, passed={last['result']}")
 for name, image in last["images"].items():
@@ -123,7 +139,7 @@ for name, image in last["images"].items():
 - `get_measurement_results(save_dir)` retrieves the latest saved record. `get_images(result=result)` returns saved paths. After a transfer failure, [retrieve a specific run](docs/en/setup.md). Repeating `meas()` after an uncertain response can trigger another inspection.
 - Both `meas.py` examples use [WI5000ThreadCtrl](docs/en/measurement.md#querying-a-pending-measurement)
   to query the pending state during a local or gRPC measurement.
-- `is_busy()` reports a pending result for `meas()` on the same instance. The standalone local `is_busy.py` creates a new instance and returns `False`. A value of `False` establishes neither completion nor a pass. On a synchronous proxy, `close()` closes the shared device connection. Use `close_channel()` to disconnect only the client.
+- `is_busy()` reports a pending result for `meas()` on the same instance. The standalone local `is_busy.py` creates a new instance and returns `False`. A value of `False` establishes neither completion nor a pass. On a synchronous proxy, `close()` closes the shared device connection.
 
 ## Guides
 

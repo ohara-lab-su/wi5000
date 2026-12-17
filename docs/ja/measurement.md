@@ -58,7 +58,7 @@ finally:
 |---|---|
 | 検査合否 | `result["result"]` は画像名の OK で True、NG で False。判定矛盾は例外 |
 | 測定結果の受信待ち | `wi.is_busy()` で確認。本体信号は `wi.get_measurement_status()` |
-| 完了の根拠 | `result["completion"]` の既定は `image_pair`、その他は `images`。接続済み `cip` 指定時は運転中かつ両 BUSY 解除も確認し末尾に `_and_idle` を追加 |
+| 完了の根拠 | `result["completion"]` の既定は `image_pair`、その他は `images`。`cip=True` または直結で接続済み CIPDriver を渡した場合は運転中かつ両 BUSY 解除も確認し末尾に `_and_idle` を追加 |
 | データ | `measurements` は測定値、`judgments` は数値判定、`hardware` は累積値、`metadata` は日時など |
 
 ## 設定した列名で値を読む
@@ -104,18 +104,16 @@ from time import sleep
 from wi5000 import WI5000ThreadCtrl
 
 worker = WI5000ThreadCtrl(wi, logger=logger)
-try:
-    future = worker.meas(save_dir)
-    while not future.done():
-        logger.debug(f"Busy = {worker.is_busy()}")
-        sleep(0.01)
-    result = future.result()
-finally:
-    worker.shutdown()
+future = worker.meas(save_dir)
+while not future.done():
+    logger.debug(f"Busy = {worker.is_busy()}")
+    sleep(0.01)
+worker.shutdown()
+result = future.result()
 ```
 
 `shutdown()` 後も `wi` から結果を取得できます。
-利用後は直結なら `wi.close()`、gRPC なら `wi.close_channel()` を呼びます。
+利用後は直結なら `wi.close()` を呼びます。gRPC のチャネルは通信層が管理します。
 
 ## 同じ検査の結果を取り出す
 

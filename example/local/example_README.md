@@ -223,17 +223,15 @@ from time import sleep
 from wi5000 import WI5000ThreadCtrl
 
 worker = WI5000ThreadCtrl(wi, logger=logger)
-try:
-    future = worker.meas(save_dir)
-    while not future.done():
-        logger.debug(f"Busy = {worker.is_busy()}")
-        sleep(0.01)
-    result = future.result()
-finally:
-    worker.shutdown()
+future = worker.meas(save_dir)
+while not future.done():
+    logger.debug(f"Busy = {worker.is_busy()}")
+    sleep(0.01)
+worker.shutdown()
+result = future.result()
 ```
 
-`shutdown()` はワーカーだけを終了します。利用後は直結で `wi.close()`、gRPC で `wi.close_channel()` を呼びます。
+`shutdown()` はワーカーだけを終了します。利用後は直結で `wi.close()` を呼びます。gRPC のチャネルは通信層が管理します。
 
 本体の信号は `wi.get_measurement_status()` で取得します。
 pycomm3 と本体の EtherNet/IP 有効化が必要です。Assembly 100 属性3の割付は実機で未確認です。

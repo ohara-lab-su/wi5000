@@ -1,4 +1,4 @@
-# wi5000 user guide v0.2.2
+# wi5000 user guide v0.2.3
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/)
 
@@ -17,9 +17,9 @@ Use Python to run a single KEYENCE WI-5000 inspection and save its decision, mea
 
 ## Create a gRPC client
 
-The v0.2.2 [connection example](setup.md) imports `wi5000.server_grpc` to
+The v0.2.3 [connection example](setup.md) imports `wi5000.server_grpc` to
 register the device and imports `DeviceProxy` from `device_proxy_factory`.
-The registered name, connection settings and measurement calls stay the same.
+Follow [setup](setup.md) and run `python -m wi5000.install-pyi` for IDE completion.
 
 ## Configure outputs
 
