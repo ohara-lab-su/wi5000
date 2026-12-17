@@ -8,7 +8,9 @@ from x_logger import XLogger
 from plot_measurement import plot_measurement
 from wi5000 import WI5000ThreadCtrl
 from wi5000.config import Config
-from wi5000.server_grpc import DeviceProxy, WI5000GrpcClient
+# from wi5000.server_grpc import DeviceProxy, WI5000GrpcClient
+from wi5000.server_grpc import WI5000GrpcClient
+from device_proxy_factory import DeviceProxy
 
 
 def check_settings(wi: WI5000GrpcClient, logger: XLogger) -> None:

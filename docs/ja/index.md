@@ -1,4 +1,4 @@
-# wi5000 利用ガイド v0.2.1
+# wi5000 利用ガイド v0.2.2
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/)
 
@@ -15,7 +15,13 @@ KEYENCE WI-5000 で1回の検査を行い、合否・測定情報・画像を対
 
 **初めて使う場合は、まず本体のトリガー設定を確認してください。** 実機の信号割付・結果ファイル形式・検査条件は接続先で確認が必要です。
 
-## v0.2.1 の出力設定
+## gRPC クライアントの生成
+
+v0.2.2 の[接続例](setup.md)では、`wi5000.server_grpc` を読み込んで機器を登録し、
+`device_proxy_factory` から `DeviceProxy` を読み込みます。
+登録名、接続設定、測定操作は従来と同じです。
+
+## 出力設定
 
 [受信書式](format.md) で2種類の名前を確認してください。
 テキストの `fields` には WI の出力順で好きな列名を書けます。

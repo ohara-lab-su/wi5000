@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wi5000"
-version = "0.2.1"
+version = "0.2.2"
 description = "Control a KEYENCE WI-5000 locally or over gRPC and retrieve inspection results and images."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -16,8 +16,8 @@ dependencies = ["pycomm3", "PyYAML", "xlogger-py"]
 config = []
 status = []
 images = ["numpy", "Pillow"]
-grpc = ["numpy", "Pillow", "grpc-frame>=0.5.11"]
-examples = ["numpy", "Pillow", "grpc-frame>=0.5.11", "matplotlib"]
+grpc = ["numpy", "Pillow", "grpc-frame>=0.5.11", "device-proxy-factory"]
+examples = ["numpy", "Pillow", "grpc-frame>=0.5.11", "device-proxy-factory", "matplotlib"]
 
 [project.urls]
 Documentation = "https://ohara-lab-su.github.io/wi5000/en/"

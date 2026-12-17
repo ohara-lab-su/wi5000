@@ -113,9 +113,18 @@ result = wi.meas(
 
 同期 `DeviceProxy` で `WI5000Ctrl` の全公開メソッドを使えます。`wi.close()` は装置 PC の共有機器接続を閉じます。利用 PC だけを終了するときは `wi.close_channel()` を使います。
 
-`py.typed` はインストールしたパッケージの型情報を型検査ツールに知らせる空のファイルです。同期クライアントの引数と戻り値は `client.pyi`、Factory の戻り値は `__init__.pyi` に記載しています。
+[接続例](setup.md)のように `wi5000.server_grpc` を読み込んでから、
+`from device_proxy_factory import DeviceProxy` で共通 Factory を使います。
+`DeviceProxy("WI5000Ctrl", ...)` と別名 `"wi5000"` は、どちらも既定で
+同期の `WI5000GrpcClient` を返します。
 
-`from wi5000.server_grpc import DeviceProxy` で読み込むと、`DeviceProxy("WI5000Ctrl", ...)` と別名 `"wi5000"` の同期戻り値は `WI5000GrpcClient` です。型スタブは同梱済みです。開発時に公開メソッドや登録名を変更した場合は、grpc-frame の入った環境でリポジトリ直下から再生成します。
+`py.typed` は型情報を含むパッケージの目印です。共通 Factory の戻り型は
+`device_proxy_factory` の `core.pyi`、同期クライアントの操作は
+`wi5000.server_grpc` の `client.pyi` に定義されています。
+従来の機器別 `DeviceProxy` の戻り型は同じディレクトリの `__init__.pyi` にあります。
+
+公開メソッドや登録名を変更した場合は、grpc-frame を導入した環境で
+リポジトリ直下から次のコマンドを実行し、WI-5000 側の型スタブを再生成します。
 
 ```bash
 PYTHONPATH=src python3 -m wi5000.server_grpc.make_pyi

@@ -6,7 +6,9 @@ import matplotlib.pyplot as plt
 from x_logger import XLogger
 
 from wi5000.config import Config
-from wi5000.server_grpc import DeviceProxy
+# from wi5000.server_grpc import DeviceProxy
+import wi5000.server_grpc  # noqa: F401
+from device_proxy_factory import DeviceProxy
 
 
 def plot_measurement(result: dict) -> None:

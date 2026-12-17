@@ -4,9 +4,22 @@
 
 ## 現在の到達点
 
-v0.2.1 のリリース準備。比較元は v0.2.0 タグ（3c0b4bb）。
-日英の変更履歴は v0.2.0 以前を保持。v0.2.1 のタグ作成・公開は未実施。
-依存関係は v0.2.0 と同じ。
+v0.2.2 のリリース準備。比較元はローカルの v0.2.1 タグ（fe028b8）。
+タグ作成、配布物の更新、Pages の公開は未実施。以下の過去の試験記録は
+v0.2.2 の動作確認には含めない。
+
+`grpc` と `examples` の追加依存に `device-proxy-factory` を加えた。
+gRPC の利用例4本と日英の README・Pages は旧 import をコメントに残し、
+`from device_proxy_factory import DeviceProxy` を使う。
+`example/meas.py` は型注釈用の `WI5000GrpcClient` の import が機器登録も兼ねる。
+ほかの3本は `import wi5000.server_grpc` で登録する。
+機器側の登録と旧公開入口、生成時の引数、測定・転送処理は変更していない。
+
+Python 3.12.11、grpc-frame 0.6.3、device-proxy-factory 0.0.1 で両方の
+import を個別に確認した。共通 Factory から `WI5000Ctrl` と別名 `wi5000` が
+gRPC の登録に解決され、既定は同期の `WI5000GrpcClient`。
+導入済みの共通 Factory の `core.pyi` に両名の同期戻り型がある。
+クライアント生成、実機通信、PyCharm の補完表示、配布物は未確認。
 
 無手順操作は WI5000Ctrl が初回に自動接続し、測定後も同じ接続を再利用する。
 通信断を検出しても命令は再送せず、次の操作で再接続する。
@@ -171,9 +184,9 @@ Ethernet 有効で保存まで完了した。12 月 16 日の受信順変更後�
 
 ## 日英ドキュメント
 
-[README 日本語](README.ja.md)・[英語](README.md)、[変更履歴 日本語](CHANGELOG.ja.md)・[英語](CHANGELOG.md) を用意。対象版は v0.2.1。配布設定はルートの pyproject.toml（wi5000 0.2.1、Python 3.9 以上）。
+[README 日本語](README.ja.md)・[英語](README.md)、[変更履歴 日本語](CHANGELOG.ja.md)・[英語](CHANGELOG.md) を用意。対象版は v0.2.2。配布設定はルートの pyproject.toml（wi5000 0.2.2、Python 3.9 以上）。
 config と status は既存の指定との互換性のために残す。images は NumPy・Pillow、
-grpc はさらに grpc-frame、examples はさらに Matplotlib を導入する。
+grpc はさらに grpc-frame と device-proxy-factory、examples はさらに Matplotlib を導入する。
 [日本語ガイド](docs/ja/index.md) と [英語ガイド](docs/en/index.md) には接続、測定条件と合否、受信書式、WI5000Ctrl の公開操作41件を収録した。
 
 el-dev01.local の Python 3.12.11、Sphinx 9.1.0、MyST-Parser 5.0.0、sphinx-rtd-theme 3.1.0 でリポジトリ直下から `bash docs/build.sh` を実行する。出力は `docs/_build/html/`。ルートは英語、en と ja を個別生成する。v0.2.0 の確認では一時出力先で3ビルドとも警告なし。

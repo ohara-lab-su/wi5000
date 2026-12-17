@@ -117,9 +117,18 @@ Do not resend TG when acceptance is uncertain. The local and gRPC measurement, s
 
 The synchronous `DeviceProxy` exposes every public `WI5000Ctrl` method. `wi.close()` closes the shared device connection on the server. Use `wi.close_channel()` to disconnect only the client.
 
-`py.typed` is an empty marker that tells type checkers the installed package provides type information. `client.pyi` describes the synchronous client signatures and `__init__.pyi` describes factory return types.
+As in the [connection example](setup.md), import `wi5000.server_grpc` and
+then use `from device_proxy_factory import DeviceProxy`. Both
+`DeviceProxy("WI5000Ctrl", ...)` and its alias `"wi5000"` return a synchronous
+`WI5000GrpcClient` by default.
 
-Import `DeviceProxy` from `wi5000.server_grpc`. The bundled stubs identify the synchronous return type for both `"WI5000Ctrl"` and `"wi5000"` as `WI5000GrpcClient`. After changing public methods or registered names, developers can regenerate the stubs from the repository root with grpc-frame installed.
+The `py.typed` marker identifies packages that provide type information.
+The shared factory's return types are in `device_proxy_factory/core.pyi`.
+In `wi5000.server_grpc`, `client.pyi` describes synchronous client methods
+and `__init__.pyi` describes the original device-specific factory's return types.
+
+After changing public methods or registered names, run the following command
+from the repository root with grpc-frame installed to regenerate the WI-5000 stubs.
 
 ```bash
 PYTHONPATH=src python3 -m wi5000.server_grpc.make_pyi
