@@ -20,7 +20,12 @@
 
 - 構成は `~/zaiene_dev/ohara-lab-su/ja/susanoo/` の susanoo_device_server.md、susanoo_transparency_contract.md、susanoo_device_proxy_factory.md、susanoo_grpc_file_transfer_tutorial.md と、使用版の grpc_frame の実装で確認する。機器固有の判定や TCP・FTP 処理は WI5000Ctrl と委譲先に置く。
 - 通信フレーム固有の実装は `src/wi5000/server_grpc/` に集約し、同パッケージの公開入口で gRPC の Factory に WI5000Ctrl を登録する。遠隔操作では DeviceProxy から生成して同名の操作を呼ぶ。ローカル import に grpc_frame を要求しない。
-- 共通規約の完全透過に従い、WI5000GrpcServer は WI5000Ctrl を継承して全公開メソッドを提供する。WI5000GrpcClient は GrpcClient を継承し、双方とも実行場所により動作の異なる操作だけをオーバーライドする。close は機器切断、close_channel は利用 PC のチャネル終了とする。API 変更時は WI5000Ctrl を入力に `PYTHONPATH=src python3 -m wi5000.server_grpc.make_pyi` で両スタブを再生成する。機器操作の再実装やログ目的の差し替えはしない。
+- 共通規約の完全透過に従い、WI5000GrpcServer は WI5000Ctrl を継承して全公開メソッドを提供する。WI5000GrpcClient は GrpcClient を継承し、双方とも実行場所により動作の異なる操作だけをオーバーライドする。close は機器切断、close_channel は利用 PC のチャネル終了とする。機器操作の再実装やログ目的の差し替えはしない。
+- 型生成の中核は grpc_frame の make_pyi 系モジュールが提供する。
+  エージェントは利用側の wi5000.server_grpc.make_pyi を作成・保守し、
+  フレームの公開関数を import して WI5000Ctrl と機器固有の情報を渡す。エージェントも
+  `PYTHONPATH=src python3 -m wi5000.server_grpc.make_pyi` で両スタブを生成・再生成できる。
+  `.pyi` の直接作成・編集は禁止し、修正は生成元に反映する。
 - 測定の同時実行を拒否し、状態照会は独立して扱う。測定と分割転送を分け、測定番号だけに頼らず同じ保存回を指定する。利用 PC の保存先を装置 PC に渡さない。結果を確定する前に設定に対応する全画像と転送サイズを確認し、転送失敗時は再測定せず保存回を指定して再取得する。
 
 ## 実機試験

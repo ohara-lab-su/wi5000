@@ -1,4 +1,4 @@
-# wi5000 v0.2.1
+# wi5000 v0.2.2
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](README.md) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](README.ja.md)
 
@@ -94,9 +94,15 @@ until shutdown. The server logs to the console and `server.log`, rotating daily 
 
 After an inspection completes on a server running on this computer, retrieve the decision and image dimensions without triggering again. See the [local measurement example](docs/en/measurement.md) for direct control.
 
+Import `wi5000.server_grpc` to register the WI-5000 with gRPC. Passing
+`"WI5000Ctrl"` to the shared `device_proxy_factory.DeviceProxy` creates
+a synchronous client by default.
+
 ```python
 from x_logger import XLogger
-from wi5000.server_grpc import DeviceProxy
+# from wi5000.server_grpc import DeviceProxy
+import wi5000.server_grpc  # noqa: F401
+from device_proxy_factory import DeviceProxy
 
 logger = XLogger(log_level="info", logger_name="wi5000_client")
 wi = DeviceProxy("WI5000Ctrl", server_ip="127.0.0.1", server_port=50051, logger=logger)

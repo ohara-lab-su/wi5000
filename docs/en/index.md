@@ -1,4 +1,4 @@
-# wi5000 user guide v0.2.1
+# wi5000 user guide v0.2.2
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/)
 
@@ -15,7 +15,13 @@ Use Python to run a single KEYENCE WI-5000 inspection and save its decision, mea
 
 **Check the trigger settings on the controller before first use.** Verify the signal layout, file format and inspection settings on your instrument.
 
-## Configure outputs in v0.2.1
+## Create a gRPC client
+
+The v0.2.2 [connection example](setup.md) imports `wi5000.server_grpc` to
+register the device and imports `DeviceProxy` from `device_proxy_factory`.
+The registered name, connection settings and measurement calls stay the same.
+
+## Configure outputs
 
 The [format guide](format.md) explains two naming rules. Choose text column
 names in `fields` in WI output order. For `image_names`, copy identifiers such

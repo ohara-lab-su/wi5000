@@ -5,7 +5,9 @@ from pathlib import Path
 from x_logger import XLogger
 
 from wi5000.config import Config
-from wi5000.server_grpc import DeviceProxy
+# from wi5000.server_grpc import DeviceProxy
+import wi5000.server_grpc  # noqa: F401
+from device_proxy_factory import DeviceProxy
 
 if __name__ == "__main__":
     config = Config(Path(__file__).with_name("config_wi5000.yml"))

@@ -4,6 +4,17 @@
 
 [![GitHub](https://img.shields.io/badge/GitHub-ohara--lab--su%2Fwi5000-181717?logo=github)](https://github.com/ohara-lab-su/wi5000/) [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Documentation-222222?logo=githubpages&logoColor=white)](https://ohara-lab-su.github.io/wi5000/ja/) [![Ohara Lab](https://img.shields.io/badge/Ohara%20Lab-Home-4B5563?logo=homeassistant&logoColor=white)](https://ohara-lab-su.github.io/index.html)
 
+## v0.2.2
+
+### 変更
+
+- gRPC のサンプルと[接続例](docs/ja/setup.md)で、機器の登録に `wi5000.server_grpc`、
+  クライアントの生成に `device_proxy_factory.DeviceProxy` を使うようにしました。
+  従来の import も引き続き使えます。登録名 `"WI5000Ctrl"`、別名 `"wi5000"`、
+  同期の既定動作、測定方法は変わりません。
+- `grpc` と `examples` の追加依存に `device-proxy-factory` を加えました。
+  基本のインストールに必要なパッケージは変わりません。
+
 ## v0.2.1
 
 ### 追加

@@ -23,6 +23,9 @@ pip install wi5000
 | gRPC サーバーとクライアント（画像取得を含む） | 装置 PC と利用 PC | `pip install 'wi5000[grpc]'` |
 | gRPC で測定・表示を含む全サンプル | サンプルを実行する PC | `pip install 'wi5000[examples]'` |
 
+`wi5000[grpc]` と `wi5000[examples]` には `grpc-frame` と
+`device-proxy-factory` が含まれます。直結だけで使う場合はどちらも不要です。
+
 手元のソースを使う場合は、サンプルを実行する Python 環境でリポジトリ直下から
 `pip install .` を実行します。全サンプル用の依存関係も導入する場合は
 `pip install '.[examples]'` を使います。
@@ -38,9 +41,15 @@ pip install wi5000
 
 以下は起動済みのサーバーに対する状態照会です。同じサーバーの `meas()` が結果待ちかどうかを取得します。
 
+`wi5000.server_grpc` を読み込むと、WI-5000 が gRPC に登録されます。
+共通の `device_proxy_factory.DeviceProxy` に登録名 `"WI5000Ctrl"` を渡すと、
+既定で同期クライアントが生成されます。
+
 ```python
 from wi5000.config import Config
-from wi5000.server_grpc import DeviceProxy
+# from wi5000.server_grpc import DeviceProxy
+import wi5000.server_grpc  # noqa: F401
+from device_proxy_factory import DeviceProxy
 from x_logger import XLogger
 
 config = Config("example/config_wi5000.yml")

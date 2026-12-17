@@ -23,6 +23,9 @@ Enable EtherNet/IP for hardware queries via `get_measurement_status()`.
 | Run the gRPC server and client with image support | Both computers | `pip install 'wi5000[grpc]'` |
 | Run all examples, including measurement and display over gRPC | Each computer running the examples | `pip install 'wi5000[examples]'` |
 
+Both `wi5000[grpc]` and `wi5000[examples]` include `grpc-frame` and
+`device-proxy-factory`. Local control requires neither package.
+
 To install from a local checkout, run `pip install .` from the repository root
 in the Python environment you use for the examples. Use
 `pip install '.[examples]'` to include dependencies for all examples.
@@ -39,9 +42,15 @@ The local measurement and status scripts, gRPC server and clients read `example/
 The following query uses a running server. It checks whether
 `meas()` on that server is waiting for a result.
 
+Import `wi5000.server_grpc` to register the WI-5000 with gRPC. Passing
+`"WI5000Ctrl"` to the shared `device_proxy_factory.DeviceProxy` creates
+a synchronous client by default.
+
 ```python
 from wi5000.config import Config
-from wi5000.server_grpc import DeviceProxy
+# from wi5000.server_grpc import DeviceProxy
+import wi5000.server_grpc  # noqa: F401
+from device_proxy_factory import DeviceProxy
 from x_logger import XLogger
 
 config = Config("example/config_wi5000.yml")

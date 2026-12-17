@@ -1,4 +1,4 @@
-# wi5000 v0.2.1
+# wi5000 v0.2.2
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](README.md) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](README.ja.md)
 
@@ -92,9 +92,15 @@ gRPC サーバーは起動時に WI へ接続し、終了まで接続を保持�
 
 同じ PC で起動中のサーバーで測定が完了していれば、次の例で合否と画像サイズを取得できます。新しいトリガーは送りません。直接接続での測定は [測定例](docs/ja/measurement.md) を参照してください。
 
+`wi5000.server_grpc` を読み込むと、WI-5000 が gRPC に登録されます。
+共通の `device_proxy_factory.DeviceProxy` に登録名 `"WI5000Ctrl"` を渡すと、
+既定で同期クライアントが生成されます。
+
 ```python
 from x_logger import XLogger
-from wi5000.server_grpc import DeviceProxy
+# from wi5000.server_grpc import DeviceProxy
+import wi5000.server_grpc  # noqa: F401
+from device_proxy_factory import DeviceProxy
 
 logger = XLogger(log_level="info", logger_name="wi5000_client")
 wi = DeviceProxy("WI5000Ctrl", server_ip="127.0.0.1", server_port=50051, logger=logger)
