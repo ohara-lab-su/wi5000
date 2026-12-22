@@ -1,5 +1,8 @@
 """KEYENCE WI-5000 の制御ライブラリ。"""
 
+# modified by K.NAKADA (kengo.nakada@gmail.com,kengo.nakada@mat.shimane-u.ac.jp)
+from .version import __version__ as __version__
+
 from .wi5000_ctrl import WI5000Ctrl
 from .wi5000_driver import WI5000Driver
 from .wi5000_error import WI5000Error

@@ -1,4 +1,4 @@
-# wi5000 v0.2.3
+# wi5000 v0.2.4
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](README.md) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](README.ja.md)
 

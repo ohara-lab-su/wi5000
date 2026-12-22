@@ -237,3 +237,12 @@ Mac の `/Users/nakada/Desktop/キーエンス/` にある以下の PDF を使�
 - `AS_112699_WI-5000_UM_96M16364_KJ_JP_2043_2.pdf` 本体。1-4、1-11 は端子と SD、3-4～3-5 は撮像、6-6 は数値出力、6-14 は画像出力、8-2～8-4 はネットワーク、9-2～9-4 はエラー・TG・R0、9-8～9-11 は遅延・メンテナンス・実行条件、9-14 は TE・OE、9-20 は TR、9-72、9-74 は EtherNet/IP。
 - `WI-5000_UserManual_KJ_JP_AS_182050.pdf` WI Series Terminal-Software。2-7 は USB 登録、3-2～3-3 は一括接続とリモート操作。
 - `AS_111206_WI-5000_UM_259019_KJ_JP_2043_2.pdf`、`AS_111216_WI-5000_RM_259021_KJ_JP_2043_2.pdf` は WI-H1 関連資料。Windows 専用ソフトの機能を TCP 8500 のコマンドと混同しない。
+
+## インストール済みの配布版を確認する
+
+<!-- modified by K.NAKADA (kengo.nakada@gmail.com,kengo.nakada@mat.shimane-u.ac.jp) -->
+
+`wi5000.__version__` と `wi5000.version` の `version()` は、
+導入済みの `wi5000` の配布メタデータから版を返す。版番号は
+`pyproject.toml` の `[project].version` で管理する。配布メタデータが
+見つからないソースツリーでは `None` を返す。
