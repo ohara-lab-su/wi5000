@@ -146,3 +146,7 @@ for name, image in last["images"].items():
 [Measurements and results](docs/en/measurement.md) · [API reference](docs/en/api.md) · [Output formats](docs/en/format.md) · [Local examples in Japanese](example/local/example_README.md) · [Changelog](CHANGELOG.md)
 
 Check the output columns, FTP record format and status signal mapping on your controller. With Sphinx, MyST-Parser and sphinx-rtd-theme installed, run `bash docs/build.sh` to generate the guides in `docs/_build/html/`.
+
+## Author
+
+K.NAKADA (kengo.nakada@gmail.com,kengo.nakada@mat.shimane-u.ac.jp)
