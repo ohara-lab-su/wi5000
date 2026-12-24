@@ -150,3 +150,5 @@ Check the output columns, FTP record format and status signal mapping on your co
 ## Author
 
 K.NAKADA (kengo.nakada@gmail.com,kengo.nakada@mat.shimane-u.ac.jp)
+
+K.OHARA (ohara@mat.shimane-u.ac.jp)
