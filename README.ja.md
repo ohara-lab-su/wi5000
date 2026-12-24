@@ -144,3 +144,7 @@ for name, image in last["images"].items():
 [測定条件と結果](docs/ja/measurement.md) · [API 一覧](docs/ja/api.md) · [受信書式](docs/ja/format.md) · [ローカル例](example/local/example_README.md) · [変更履歴](CHANGELOG.ja.md)
 
 実機の出力列、FTP 結果ファイル形式、状態信号の割付は接続先で確認してください。文書は Sphinx、MyST-Parser、sphinx-rtd-theme のある環境で `bash docs/build.sh` を実行すると `docs/_build/html/` に生成されます。
+
+## 作者
+
+K.NAKADA (kengo.nakada@gmail.com,kengo.nakada@mat.shimane-u.ac.jp)
