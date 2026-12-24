@@ -19,3 +19,8 @@ example_inside/
 # WI-5000 gRPC server log and daily backups
 server.log
 server.log.*
+
+# Local development notes
+AGENTS.md
+HANDOFF*.md
+*_HANDOFF*.md
