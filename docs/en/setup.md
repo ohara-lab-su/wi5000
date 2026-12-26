@@ -105,7 +105,7 @@ Do not repeat a measurement if trigger acceptance is uncertain.
 |---|---|---|
 | Commands and measurement records | Mac `192.168.10.30` → WI `192.168.10.20:8500` | One TCP connection carries command replies and measurement records |
 | Automatic FTP transfers | WI → Mac `192.168.10.30:2121` | The WI is the client. `meas()` starts the receiving server |
-| Files stored on the controller | Mac → WI `192.168.10.20:21` | Used only for browsing and downloading controller files |
+| Files stored on the controller | Mac → WI `192.168.10.20:21` | `list_files()` lists the directory and `download_file()` retrieves a stored file |
 
 These addresses and ports are example settings. Direct transfers do not require SD2, an external drive or a permanent FTP service on the Mac. FTP is unencrypted. Use an empty password only on an isolated instrument LAN.
 
