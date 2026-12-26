@@ -1,4 +1,4 @@
-# wi5000 利用ガイド v0.2.3
+# wi5000 利用ガイド
 
 [![en](https://img.shields.io/badge/lang-en-red.svg)](https://ohara-lab-su.github.io/wi5000/en/) [![ja](https://img.shields.io/badge/lang-ja-yellow.svg)](https://ohara-lab-su.github.io/wi5000/ja/)
 
@@ -17,7 +17,7 @@ KEYENCE WI-5000 で1回の検査を行い、合否・測定情報・画像を対
 
 ## gRPC クライアントの生成
 
-v0.2.3 の[接続例](setup.md)では、`wi5000.server_grpc` を読み込んで機器を登録し、
+[接続例](setup.md)では、`wi5000.server_grpc` を読み込んで機器を登録し、
 `device_proxy_factory` から `DeviceProxy` を読み込みます。
 IDE の補完は[セットアップ](setup.md)に従い、`python -m wi5000.install-pyi` で更新します。
 
@@ -53,3 +53,7 @@ api
 ```
 
 [サンプル](https://github.com/ohara-lab-su/wi5000/tree/main/example) · [変更履歴](https://github.com/ohara-lab-su/wi5000/blob/main/CHANGELOG.ja.md)
+
+## 対応バージョン
+
+gRPC クライアントの接続例は v0.2.3 に対応する。
