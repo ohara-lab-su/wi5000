@@ -3,7 +3,7 @@
 from pathlib import Path
 
 project = "wi5000"
-extensions = ["autoapi.extension", "myst_parser"]
+extensions = ["sphinx.ext.napoleon", "autoapi.extension", "myst_parser"]
 html_theme = "sphinx_rtd_theme"
 html_theme_options = {"collapse_navigation": False, "navigation_depth": 3}
 html_show_sourcelink = False

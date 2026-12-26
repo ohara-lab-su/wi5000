@@ -50,7 +50,7 @@ setup
 measurement
 format
 api
-API reference </autoapi/index>
+API reference </autoapi/wi5000/index>
 ```
 
 [Examples](https://github.com/ohara-lab-su/wi5000/tree/main/example) · [Changelog](https://github.com/ohara-lab-su/wi5000/blob/main/CHANGELOG.md)
