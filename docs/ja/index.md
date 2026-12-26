@@ -50,6 +50,7 @@ setup
 measurement
 format
 api
+自動生成 API 一覧 </autoapi/index>
 ```
 
 [サンプル](https://github.com/ohara-lab-su/wi5000/tree/main/example) · [変更履歴](https://github.com/ohara-lab-su/wi5000/blob/main/CHANGELOG.ja.md)
